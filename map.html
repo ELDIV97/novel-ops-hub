@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>작중 지도</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./theme.css" />
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+    .map-label-halo {
+      paint-order: stroke;
+      stroke: var(--background);
+      stroke-width: 4.5px;
+      stroke-linejoin: round;
+    }
+    .dist-halo {
+      paint-order: stroke;
+      stroke: var(--card);
+      stroke-width: 4px;
+      stroke-linejoin: round;
+    }
+    .marker-group { cursor: pointer; transition: opacity 0.18s ease; }
+    .sheet-enter { transform: translateY(0); }
+    .sheet-hidden { transform: translateY(105%); }
+  </style>
+  <script>
+    (function () {
+      const p = new URLSearchParams(location.search).get("theme") || localStorage.getItem("novel_ops_theme");
+      if (p === "dark" || (!p && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased flex flex-col h-full w-full overflow-hidden">
+
+  <!-- Compact Sub-Header -->
+  <header class="shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-3 py-2 sm:px-4 z-20">
+    <div class="flex items-center justify-between gap-2 min-w-0">
+      <div id="route-strip" class="flex-1 flex flex-wrap items-center gap-1 min-w-0"></div>
+      <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--content)] p-0.5 text-xs shrink-0">
+        <button id="tab-surface" type="button" class="px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition">지상</button>
+        <button id="tab-hanul" type="button" class="px-2 py-1 rounded-md font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">지하 구조</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 min-h-0 flex relative overflow-hidden">
+
+    <!-- SURFACE MAP -->
+    <section id="view-surface" class="flex-1 min-w-0 min-h-0 flex relative">
+      <div id="map-wrap" class="flex-1 min-w-0 min-h-0 relative overflow-hidden select-none touch-none bg-[var(--background)]">
+        <svg id="map-svg" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+          <defs id="map-defs"></defs>
+          <g id="map-viewport">
+            <g id="layer-geo"></g>
+            <g id="layer-rings"></g>
+            <g id="layer-hazards"></g>
+            <g id="layer-routes"></g>
+            <g id="layer-measure"></g>
+            <g id="layer-markers"></g>
+            <g id="layer-labels"></g>
+          </g>
+        </svg>
+
+        <!-- Compass & Scale -->
+        <div class="absolute left-2.5 top-2.5 pointer-events-none flex items-center gap-2 bg-[var(--card)]/92 border border-[var(--border)] rounded-xl px-2.5 py-1.5 text-xs shadow-sm">
+          <span class="font-bold text-[var(--primary)]">N↑</span>
+          <span class="text-[var(--border)]">|</span>
+          <div class="flex items-center gap-1.5">
+            <span id="scale-bar" class="inline-block h-1.5 border-x border-b border-[var(--foreground)]" style="width: 48px;"></span>
+            <span id="scale-text" class="font-mono tabular-nums text-[var(--muted-foreground)]">10km</span>
+          </div>
+        </div>
+
+        <!-- Zoom / Fit Controls -->
+        <div class="absolute right-2.5 bottom-24 sm:bottom-16 flex flex-col gap-1.5 z-10">
+          <button id="btn-zoom-in" type="button" aria-label="확대"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--foreground)] text-base font-semibold shadow-sm hover:border-[var(--primary)] active:scale-95 transition">+</button>
+          <button id="btn-zoom-out" type="button" aria-label="축소"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--foreground)] text-base font-semibold shadow-sm hover:border-[var(--primary)] active:scale-95 transition">−</button>
+          <button id="btn-zoom-fit" type="button" aria-label="활성 경로 맞춤"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium shadow-sm hover:border-[var(--primary)] active:scale-95 transition">맞춤</button>
+          <button id="btn-zoom-30k" type="button" aria-label="30km 반경 보기"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium shadow-sm hover:border-[var(--primary)] active:scale-95 transition">30k</button>
+        </div>
+
+        <!-- Bottom Hazard Toggle Legend -->
+        <div class="absolute inset-x-2 bottom-2 z-10 pointer-events-none flex justify-center sm:justify-start">
+          <div id="hazard-legend"
+            class="pointer-events-auto max-w-full flex flex-wrap items-center justify-center sm:justify-start gap-1 bg-[var(--card)]/95 border border-[var(--border)] rounded-2xl px-2 py-1.5 shadow-sm">
+          </div>
+        </div>
+      </div>
+
+      <!-- Desktop Side Detail Panel -->
+      <aside id="desktop-detail" class="hidden md:flex md:flex-col w-80 lg:w-96 shrink-0 bg-[var(--card)] border-l border-[var(--border)] min-h-0 overflow-y-auto p-4"></aside>
+    </section>
+
+    <!-- UNDERGROUND VIEW -->
+    <section id="view-hanul" class="hidden flex-1 min-w-0 min-h-0 overflow-y-auto p-3 sm:p-5">
+      <div class="max-w-2xl mx-auto space-y-3 pb-10">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 id="hanul-title" class="text-sm sm:text-base font-bold">지하 구조 단면도</h2>
+              <p id="hanul-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5"></p>
+            </div>
+            <span id="hanul-count" class="shrink-0 text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]">지하 거점</span>
+          </div>
+        </div>
+        <div id="hanul-stack" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- Mobile Bottom Sheet -->
+    <div id="sheet-backdrop" class="md:hidden fixed inset-0 bg-black/40 z-30 hidden"></div>
+    <div id="mobile-sheet"
+      class="md:hidden fixed inset-x-0 bottom-0 z-40 bg-[var(--card)] border-t border-[var(--border)] rounded-t-2xl max-h-[80vh] flex flex-col shadow-xl transition-transform duration-200 sheet-hidden">
+      <div class="shrink-0 flex items-center justify-between px-4 pt-3 pb-2 border-b border-[var(--border)]">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-8 h-1 rounded-full bg-[var(--border)] inline-block"></span>
+          <span id="sheet-title" class="text-sm font-bold truncate">거점 상세</span>
+        </div>
+        <button id="btn-close-sheet" type="button"
+          class="text-xs px-2.5 py-1 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">닫기</button>
+      </div>
+      <div id="mobile-sheet-body" class="flex-1 min-h-0 overflow-y-auto p-4"></div>
+    </div>
+  </main>
+
+  <script>
+    let HAZARD_META = {};
+
+    // High-contrast route colors override for crisp legibility on both light & dark themes
+    const ROUTE_COLOR_MAP = {
+      EP1: "#0284c7",
+      EP2: "#d97706",
+      EP3: "#059669",
+      EP4: "#db2777",
+      EP6: "#e11d48",
+      EP7: "#475569"
+    };
+
+    let SHORT_LABELS = {};
+    let PREF_OFFSETS = {};
+    let MAP_UI = {};
+
+    const GEO_HAN_RIVER = [
+      [37.76, 126.64], [37.68, 126.69], [37.61, 126.78], [37.586, 126.815],
+      [37.575, 126.845], [37.567, 126.861], [37.552, 126.891], [37.543, 126.903],
+      [37.535, 126.924], [37.527, 126.938], [37.516, 126.956], [37.520, 126.995],
+      [37.533, 127.035], [37.526, 127.072], [37.530, 127.110], [37.555, 127.145],
+      [37.568, 127.210], [37.545, 127.280]
+    ];
+    const GEO_ANYANG_STREAM = [
+      [37.553, 126.876], [37.525, 126.882], [37.482, 126.878], [37.445, 126.890],
+      [37.402, 126.912], [37.365, 126.938], [37.340, 126.952]
+    ];
+    const GEO_JUNGNANG_STREAM = [
+      [37.542, 127.038], [37.575, 127.065], [37.625, 127.068], [37.685, 127.052],
+      [37.742, 127.054], [37.810, 127.060]
+    ];
+    const GEO_TANCHEON = [
+      [37.518, 127.068], [37.480, 127.095], [37.440, 127.122], [37.390, 127.120]
+    ];
+    const GEO_WEST_SEA_POLY = [
+      [37.85, 126.40], [37.75, 126.62], [37.63, 126.61], [37.54, 126.62],
+      [37.49, 126.60], [37.445, 126.595], [37.38, 126.63], [37.31, 126.69],
+      [37.24, 126.66], [37.24, 126.40]
+    ];
+    const REGIONAL_LABELS = [
+      { text: "서해 · 인천 앞바다", lat: 37.49, lng: 126.52 },
+      { text: "인천", lat: 37.41, lng: 126.69 },
+      { text: "부천·김포", lat: 37.54, lng: 126.74 },
+      { text: "고양·파주", lat: 37.67, lng: 126.80 },
+      { text: "한강", lat: 37.523, lng: 126.985 },
+      { text: "서울 도심", lat: 37.585, lng: 126.995 },
+      { text: "강남·성남", lat: 37.48, lng: 127.08 },
+      { text: "안양·군포", lat: 37.39, lng: 126.84 },
+      { text: "의정부·양주", lat: 37.77, lng: 127.15 }
+    ];
+
+    const PX_PER_KM = 15;
+    let ORIGIN = { lat: 37.564, lng: 126.895 };
+    let KM_PER_DEG_LAT = 111.132;
+    let KM_PER_DEG_LNG = 111.320 * Math.cos(ORIGIN.lat * Math.PI / 180);
+    let RADIUS_KM = 30;
+
+    let TIMELINE = null;
+    let locMap = {};
+    let surfaceLocs = [];
+    let undergroundLocs = [];
+
+    const state = {
+      tab: "surface",
+      activeRoutes: {},
+      activeHazards: { undead: true, black_rain: true, humanoid: true, rift: true, cult_fire: true },
+      selectedLocId: null,
+      measureToId: null,
+      transform: { x: 0, y: 0, scale: 1 }
+    };
+
+    const mapViewport = document.getElementById("map-viewport");
+    const mapDefs = document.getElementById("map-defs");
+    const layerGeo = document.getElementById("layer-geo");
+    const layerRings = document.getElementById("layer-rings");
+    const layerHazards = document.getElementById("layer-hazards");
+    const layerRoutes = document.getElementById("layer-routes");
+    const layerMeasure = document.getElementById("layer-measure");
+    const layerMarkers = document.getElementById("layer-markers");
+    const layerLabels = document.getElementById("layer-labels");
+    const desktopDetail = document.getElementById("desktop-detail");
+    const mobileSheet = document.getElementById("mobile-sheet");
+    const mobileSheetBody = document.getElementById("mobile-sheet-body");
+    const sheetBackdrop = document.getElementById("sheet-backdrop");
+    const sheetTitle = document.getElementById("sheet-title");
+
+    function el(tag, attrs = {}, parent = null) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      if (parent) parent.appendChild(node);
+      return node;
+    }
+
+    function project(lat, lng) {
+      const dxKm = (lng - ORIGIN.lng) * KM_PER_DEG_LNG;
+      const dyKm = -(lat - ORIGIN.lat) * KM_PER_DEG_LAT;
+      return { x: dxKm * PX_PER_KM, y: dyKm * PX_PER_KM };
+    }
+
+    function haversineKm(lat1, lng1, lat2, lng2) {
+      const R = 6371.0;
+      const toR = d => d * Math.PI / 180;
+      const dp = toR(lat2 - lat1), dl = toR(lng2 - lng1);
+      const a = Math.sin(dp / 2) ** 2 + Math.cos(toR(lat1)) * Math.cos(toR(lat2)) * Math.sin(dl / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    }
+
+    function polyToPath(coords, close = false) {
+      return coords.map((ll, i) => {
+        const p = project(ll[0], ll[1]);
+        return `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`;
+      }).join(" ") + (close ? " Z" : "");
+    }
+
+    function inferKind(loc) {
+      if (loc.id === "LOC-SURFACE-GATE") return "gate";
+      if (loc.tentative) return "temp";
+      if (loc.id.includes("RIFT")) return "rift";
+      if (loc.id.includes("BROKER")) return "broker";
+      if (loc.id.includes("CAMP") || loc.id.includes("SHELTER") || loc.id.includes("BUPYEONG") || loc.id.includes("DONGINCHEON") || loc.id.includes("UIJEONGBU")) return "camp";
+      if (loc.id.includes("FACTORY") || loc.id.includes("PORT") || loc.id.includes("SEONGSU") || loc.id.includes("FOOD") || loc.id.includes("HOEAM") || loc.id.includes("DEPOT")) return "target";
+      return "way";
+    }
+
+    function buildDefs() {
+      mapDefs.innerHTML = "";
+      (TIMELINE.map_layers.routes || []).forEach(r => {
+        const m = el("marker", {
+          id: `rt-arrow-${r.id}`, viewBox: "0 0 10 10", refX: "8", refY: "5",
+          markerWidth: "6", markerHeight: "6", orient: "auto"
+        }, mapDefs);
+        el("path", {
+          d: "M 1 1.8 L 8.8 5 L 1 8.2 z",
+          fill: r.visColor,
+          "fill-opacity": r.tentative ? "0.62" : "1"
+        }, m);
+      });
+    }
+
+    function renderStaticLayers() {
+      layerGeo.innerHTML = "";
+      el("path", {
+        d: polyToPath(GEO_WEST_SEA_POLY, true),
+        fill: "#0284c7", "fill-opacity": "0.08",
+        stroke: "#0284c7", "stroke-opacity": "0.22", "stroke-width": "1.2"
+      }, layerGeo);
+
+      el("path", {
+        d: polyToPath(GEO_HAN_RIVER),
+        fill: "none", stroke: "#0284c7", "stroke-opacity": "0.24",
+        "stroke-width": "12", "stroke-linecap": "round", "stroke-linejoin": "round"
+      }, layerGeo);
+
+      [GEO_ANYANG_STREAM, GEO_JUNGNANG_STREAM, GEO_TANCHEON].forEach(st => {
+        el("path", {
+          d: polyToPath(st),
+          fill: "none", stroke: "#0284c7", "stroke-opacity": "0.14",
+          "stroke-width": "3.5", "stroke-linecap": "round"
+        }, layerGeo);
+      });
+
+      REGIONAL_LABELS.forEach(rl => {
+        const p = project(rl.lat, rl.lng);
+        const t = el("text", {
+          x: p.x.toFixed(1), y: p.y.toFixed(1),
+          "text-anchor": "middle", fill: "var(--muted-foreground)",
+          opacity: "0.42", "font-size": "13", "font-weight": "700",
+          class: "pointer-events-none"
+        }, layerGeo);
+        t.textContent = rl.text;
+      });
+
+      layerRings.innerHTML = "";
+      [10, 20, RADIUS_KM, 40].forEach(km => {
+        const r = km * PX_PER_KM;
+        const isLimit = km === RADIUS_KM;
+        el("circle", {
+          cx: "0", cy: "0", r: String(r),
+          fill: "none",
+          stroke: isLimit ? "#dc2626" : "var(--border)",
+          "stroke-opacity": isLimit ? "0.68" : "0.58",
+          "stroke-width": isLimit ? "2.2" : "1",
+          "stroke-dasharray": isLimit ? "8 5" : "4 5"
+        }, layerRings);
+
+        const lbl = el("text", {
+          x: "0", y: String(-r + 15),
+          "text-anchor": "middle",
+          fill: isLimit ? "#dc2626" : "var(--muted-foreground)",
+          "font-size": "12",
+          "font-weight": isLimit ? "700" : "500",
+          opacity: isLimit ? "0.92" : "0.65",
+          class: "map-label-halo pointer-events-none"
+        }, layerRings);
+        lbl.textContent = isLimit ? `${RADIUS_KM}km 수거 반경 한계선` : `${km}km`;
+      });
+
+      el("line", { x1: "-620", y1: "0", x2: "620", y2: "0", stroke: "var(--border)", "stroke-opacity": "0.32", "stroke-width": "1" }, layerRings);
+      el("line", { x1: "0", y1: "-640", x2: "0", y2: "560", stroke: "var(--border)", "stroke-opacity": "0.32", "stroke-width": "1" }, layerRings);
+    }
+
+    function getActiveRoutes() {
+      return (TIMELINE.map_layers.routes || []).filter(r => state.activeRoutes[r.id]);
+    }
+
+    function getActiveLocationIds() {
+      const ids = new Set(["LOC-SURFACE-GATE"]);
+      getActiveRoutes().forEach(r => r.path.forEach(id => ids.add(id)));
+      return ids;
+    }
+
+    function computeRouteTotalKm(route) {
+      let sum = 0;
+      for (let i = 0; i < route.path.length - 1; i++) {
+        const a = locMap[route.path[i]], b = locMap[route.path[i + 1]];
+        if (a && b) sum += haversineKm(a.lat, a.lng, b.lat, b.lng);
+      }
+      return sum;
+    }
+
+    function resolveLabels(activeLocs, scale) {
+      const invS = 1 / Math.max(scale, 0.25);
+      const charW = 8.4 * invS;
+      const boxH = 19 * invS;
+      const pad = 5 * invS;
+      const priority = { gate: 0, target: 1, rift: 2, broker: 3, camp: 4, way: 5, temp: 6 };
+      const sorted = activeLocs.slice().sort((a, b) => (priority[a.kind] ?? 5) - (priority[b.kind] ?? 5));
+      const placed = [];
+
+      function getBox(cx, cy, w, h, anchor) {
+        const x1 = anchor === "start" ? cx : (anchor === "end" ? cx - w : cx - w / 2);
+        const y1 = cy - h * 0.72;
+        return { x1: x1 - pad, y1: y1 - pad, x2: x1 + w + pad, y2: y1 + h + pad };
+      }
+
+      function overlapsAny(box) {
+        for (const p of placed) {
+          if (box.x1 < p.box.x2 && box.x2 > p.box.x1 && box.y1 < p.box.y2 && box.y2 > p.box.y1) return true;
+        }
+        return false;
+      }
+
+      sorted.forEach(loc => {
+        const text = loc.short || loc.name;
+        const w = Math.max(46 * invS, text.length * charW + 8 * invS);
+        const pref = loc.prefOff || { dx: 0, dy: 20, anchor: "middle" };
+
+        const candidates = [
+          { dx: pref.dx * invS, dy: pref.dy * invS, anchor: pref.anchor },
+          { dx: pref.dx * 1.45 * invS, dy: pref.dy * 1.45 * invS, anchor: pref.anchor },
+          { dx: 18 * invS, dy: -16 * invS, anchor: "start" },
+          { dx: -18 * invS, dy: -16 * invS, anchor: "end" },
+          { dx: 18 * invS, dy: 20 * invS, anchor: "start" },
+          { dx: -18 * invS, dy: 20 * invS, anchor: "end" },
+          { dx: 0, dy: -26 * invS, anchor: "middle" },
+          { dx: 0, dy: 28 * invS, anchor: "middle" },
+          { dx: 36 * invS, dy: -28 * invS, anchor: "start" },
+          { dx: -36 * invS, dy: -28 * invS, anchor: "end" },
+          { dx: 36 * invS, dy: 32 * invS, anchor: "start" },
+          { dx: -36 * invS, dy: 32 * invS, anchor: "end" },
+          { dx: 54 * invS, dy: -42 * invS, anchor: "start" },
+          { dx: -54 * invS, dy: -42 * invS, anchor: "end" },
+          { dx: 54 * invS, dy: 44 * invS, anchor: "start" },
+          { dx: -54 * invS, dy: 44 * invS, anchor: "end" },
+          { dx: 0, dy: -48 * invS, anchor: "middle" },
+          { dx: 0, dy: 52 * invS, anchor: "middle" }
+        ];
+
+        let chosen = null;
+        for (const cand of candidates) {
+          const lx = loc.pt.x + cand.dx;
+          const ly = loc.pt.y + cand.dy;
+          const box = getBox(lx, ly, w, boxH, cand.anchor);
+          if (!overlapsAny(box)) {
+            chosen = { loc, text, lx, ly, anchor: cand.anchor, box, distPx: Math.hypot(cand.dx, cand.dy) * scale };
+            break;
+          }
+        }
+        if (!chosen) {
+          let extraY = 62 * invS;
+          for (let tries = 0; tries < 12; tries++) {
+            const lx = loc.pt.x + pref.dx * invS;
+            const ly = loc.pt.y + extraY;
+            const box = getBox(lx, ly, w, boxH, pref.anchor);
+            if (!overlapsAny(box)) {
+              chosen = { loc, text, lx, ly, anchor: pref.anchor, box, distPx: Math.hypot(lx - loc.pt.x, ly - loc.pt.y) * scale };
+              break;
+            }
+            extraY += 24 * invS;
+          }
+        }
+        if (chosen) placed.push(chosen);
+      });
+
+      return placed;
+    }
+
+    function renderMap() {
+      const activeRoutes = getActiveRoutes();
+      const activeRouteIds = new Set(activeRoutes.map(r => r.id));
+      const activeLocIds = getActiveLocationIds();
+      const invS = 1 / Math.max(state.transform.scale, 0.25);
+
+      layerHazards.innerHTML = "";
+      (TIMELINE.map_layers.hazard_zones || []).forEach(hz => {
+        if (!activeRouteIds.has(hz.episode)) return;
+        if (!state.activeHazards[hz.type]) return;
+        const loc = locMap[hz.location_id];
+        if (!loc || !loc.pt) return;
+        const meta = HAZARD_META[hz.type] || { color: "#dc2626", label: hz.type };
+        const radPx = (hz.radius_m / 1000) * PX_PER_KM;
+        const isTemp = Boolean(hz.tentative || loc.tentative);
+
+        const g = el("g", { class: "pointer-events-none" }, layerHazards);
+        el("circle", {
+          cx: loc.pt.x.toFixed(1), cy: loc.pt.y.toFixed(1), r: radPx.toFixed(1),
+          fill: meta.color, "fill-opacity": isTemp ? "0.08" : "0.14",
+          stroke: meta.color, "stroke-opacity": isTemp ? "0.45" : "0.68",
+          "stroke-width": isTemp ? "1.4" : "1.8",
+          "stroke-dasharray": isTemp ? "4 5" : "6 4"
+        }, g);
+      });
+
+      layerRoutes.innerHTML = "";
+      activeRoutes.forEach((rt, rIdx) => {
+        const g = el("g", {}, layerRoutes);
+        const isTemp = Boolean(rt.tentative || rt.dashed);
+        for (let i = 0; i < rt.path.length - 1; i++) {
+          const a = locMap[rt.path[i]], b = locMap[rt.path[i + 1]];
+          if (!a || !b || !a.pt || !b.pt) continue;
+
+          const dx = b.pt.x - a.pt.x, dy = b.pt.y - a.pt.y;
+          const distPx = Math.hypot(dx, dy) || 1;
+          const nx = -dy / distPx, ny = dx / distPx;
+          const bend = Math.min(28, distPx * 0.14) * ((i + rIdx) % 2 === 0 ? 1 : -1);
+          const cx = (a.pt.x + b.pt.x) / 2 + nx * bend;
+          const cy = (a.pt.y + b.pt.y) / 2 + ny * bend;
+
+          const t1 = Math.hypot(cx - a.pt.x, cy - a.pt.y) || 1;
+          const t2 = Math.hypot(b.pt.x - cx, b.pt.y - cy) || 1;
+          const sx = a.pt.x + ((cx - a.pt.x) / t1) * 12;
+          const sy = a.pt.y + ((cy - a.pt.y) / t1) * 12;
+          const ex = b.pt.x - ((b.pt.x - cx) / t2) * 14;
+          const ey = b.pt.y - ((b.pt.y - cy) / t2) * 14;
+
+          const attrs = {
+            d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+            fill: "none", stroke: rt.visColor,
+            "stroke-width": isTemp ? "2.4" : "3.1",
+            "stroke-linecap": "round",
+            "stroke-opacity": isTemp ? "0.58" : "0.92",
+            "marker-end": `url(#rt-arrow-${rt.id})`
+          };
+          if (isTemp) attrs["stroke-dasharray"] = "6 5";
+          el("path", attrs, g);
+
+          const showSegDist = activeRoutes.length <= 2 || state.selectedLocId === a.id || state.selectedLocId === b.id;
+          if (showSegDist && distPx * state.transform.scale > 48) {
+            const segKm = haversineKm(a.lat, a.lng, b.lat, b.lng);
+            const mx = 0.25 * sx + 0.5 * cx + 0.25 * ex;
+            const my = 0.25 * sy + 0.5 * cy + 0.25 * ey;
+            const txt = el("text", {
+              x: mx.toFixed(1), y: (my - 4 * invS).toFixed(1),
+              "text-anchor": "middle", fill: rt.visColor,
+              "fill-opacity": isTemp ? "0.75" : "1",
+              "font-size": (12 * invS).toFixed(1), "font-weight": "700",
+              class: "dist-halo pointer-events-none"
+            }, g);
+            txt.textContent = `${segKm.toFixed(1)}km`;
+          }
+        }
+      });
+
+      layerMeasure.innerHTML = "";
+      if (state.selectedLocId && state.measureToId && locMap[state.selectedLocId]?.pt && locMap[state.measureToId]?.pt) {
+        const a = locMap[state.selectedLocId], b = locMap[state.measureToId];
+        const km = haversineKm(a.lat, a.lng, b.lat, b.lng);
+        el("line", {
+          x1: a.pt.x.toFixed(1), y1: a.pt.y.toFixed(1),
+          x2: b.pt.x.toFixed(1), y2: b.pt.y.toFixed(1),
+          stroke: "var(--primary)", "stroke-width": (2.4 * invS).toFixed(2),
+          "stroke-dasharray": `${(5 * invS).toFixed(1)} ${(4 * invS).toFixed(1)}`
+        }, layerMeasure);
+        const t = el("text", {
+          x: ((a.pt.x + b.pt.x) / 2).toFixed(1), y: ((a.pt.y + b.pt.y) / 2 - 7 * invS).toFixed(1),
+          "text-anchor": "middle", fill: "var(--primary)",
+          "font-size": (12 * invS).toFixed(1), "font-weight": "800",
+          class: "dist-halo pointer-events-none"
+        }, layerMeasure);
+        t.textContent = `직선 ${km.toFixed(1)}km`;
+      }
+
+      layerMarkers.innerHTML = "";
+      const activeSurfaceLocs = surfaceLocs.filter(l => activeLocIds.has(l.id));
+      activeSurfaceLocs.forEach(loc => {
+        const isGate = loc.id === "LOC-SURFACE-GATE";
+        const isSelected = state.selectedLocId === loc.id;
+        const isTemp = Boolean(loc.tentative);
+        const ownerRoute = activeRoutes.find(r => r.path.includes(loc.id));
+        const pinColor = isGate ? "#0284c7" : (isTemp ? "#e11d48" : (ownerRoute ? ownerRoute.visColor : "#0284c7"));
+        const baseR = isGate ? 11 : (loc.kind === "target" || loc.kind === "rift" ? 8.5 : 7);
+        const r = Math.max(baseR, baseR * Math.min(invS, 1.35));
+
+        const g = el("g", {
+          class: "marker-group", "data-loc-id": loc.id,
+          transform: `translate(${loc.pt.x.toFixed(1)}, ${loc.pt.y.toFixed(1)})`,
+          opacity: isTemp ? (isSelected ? "0.95" : "0.68") : "1"
+        }, layerMarkers);
+
+        if (isSelected) {
+          el("circle", {
+            r: (r + 6 * invS).toFixed(1), fill: pinColor, "fill-opacity": "0.2",
+            stroke: pinColor, "stroke-width": (2 * invS).toFixed(2)
+          }, g);
+        }
+
+        if (isTemp) {
+          el("circle", {
+            r: r.toFixed(1), fill: "var(--card)", "fill-opacity": "0.85",
+            stroke: pinColor, "stroke-width": (2.4 * Math.min(invS, 1.3)).toFixed(2),
+            "stroke-dasharray": `${(3.5 * Math.min(invS, 1.3)).toFixed(1)} ${(2.5 * Math.min(invS, 1.3)).toFixed(1)}`
+          }, g);
+          el("circle", { r: (r * 0.35).toFixed(1), fill: pinColor, "fill-opacity": "0.55" }, g);
+        } else {
+          const strokeC = loc.kind === "rift" ? "#7c3aed" : pinColor;
+          el("circle", {
+            r: r.toFixed(1), fill: "var(--card)", stroke: strokeC,
+            "stroke-width": ((isGate ? 3.2 : (isSelected ? 3.2 : 2.5)) * Math.min(invS, 1.3)).toFixed(2)
+          }, g);
+          el("circle", { r: (r * 0.42).toFixed(1), fill: strokeC }, g);
+        }
+      });
+
+      layerLabels.innerHTML = "";
+      const resolved = resolveLabels(activeSurfaceLocs, state.transform.scale);
+      const fontSize = 12.2 * invS;
+
+      resolved.forEach(item => {
+        const { loc, text, lx, ly, anchor, distPx } = item;
+        const isGate = loc.id === "LOC-SURFACE-GATE";
+        const isSelected = state.selectedLocId === loc.id;
+        const isTemp = Boolean(loc.tentative);
+
+        const g = el("g", { class: "pointer-events-none", opacity: isTemp ? "0.72" : "1" }, layerLabels);
+        if (distPx > 20) {
+          const endX = anchor === "start" ? lx - 3 * invS : (anchor === "end" ? lx + 3 * invS : lx);
+          const endY = ly - 4 * invS;
+          el("line", {
+            x1: loc.pt.x.toFixed(1), y1: loc.pt.y.toFixed(1),
+            x2: endX.toFixed(1), y2: endY.toFixed(1),
+            stroke: isTemp ? "#e11d48" : "var(--muted-foreground)",
+            "stroke-opacity": isTemp ? "0.55" : "0.5",
+            "stroke-width": (1.1 * invS).toFixed(2),
+            "stroke-dasharray": isTemp ? `${(3 * invS).toFixed(1)} ${(3 * invS).toFixed(1)}` : "none"
+          }, g);
+        }
+
+        const lbl = el("text", {
+          x: lx.toFixed(1), y: ly.toFixed(1), "text-anchor": anchor,
+          fill: isTemp ? "#e11d48" : "var(--foreground)",
+          "font-size": (isGate ? fontSize * 1.06 : fontSize).toFixed(1),
+          "font-weight": isGate || isSelected ? "800" : "700",
+          "font-style": isTemp ? "italic" : "normal",
+          class: "map-label-halo"
+        }, g);
+        lbl.textContent = text;
+      });
+    }
+
+    function updateScaleBar() {
+      const pxPerKmNow = PX_PER_KM * state.transform.scale;
+      let chosen = 10;
+      for (const c of [1, 2, 5, 10, 20, 30]) {
+        if (c * pxPerKmNow >= 38) { chosen = c; break; }
+      }
+      document.getElementById("scale-bar").style.width = `${Math.round(chosen * pxPerKmNow)}px`;
+      document.getElementById("scale-text").textContent = `${chosen}km`;
+    }
+
+    function applyTransform(rerender = false) {
+      const { x, y, scale } = state.transform;
+      mapViewport.setAttribute("transform", `translate(${x}, ${y}) scale(${scale})`);
+      updateScaleBar();
+      if (rerender) renderMap();
+    }
+
+    function fitToBox(minX, maxX, minY, maxY) {
+      const wrap = document.getElementById("map-wrap");
+      const rect = wrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const isNarrow = rect.width < 640;
+      const padX = 24, padTop = 52, padBottom = isNarrow ? 104 : 74;
+      const bw = Math.max(180, maxX - minX), bh = Math.max(180, maxY - minY);
+      const availW = Math.max(160, rect.width - padX * 2);
+      const availH = Math.max(160, rect.height - padTop - padBottom);
+      const scale = Math.max(0.28, Math.min(availW / bw, availH / bh, 2.2));
+      state.transform.scale = scale;
+      state.transform.x = rect.width / 2 - ((minX + maxX) / 2) * scale;
+      state.transform.y = padTop + availH / 2 - ((minY + maxY) / 2) * scale;
+      applyTransform(true);
+    }
+
+    function fitActiveRoutes() {
+      const ids = [...getActiveLocationIds()];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      ids.forEach(id => {
+        const l = locMap[id];
+        if (!l || !l.pt) return;
+        minX = Math.min(minX, l.pt.x - 90); maxX = Math.max(maxX, l.pt.x + 90);
+        minY = Math.min(minY, l.pt.y - 70); maxY = Math.max(maxY, l.pt.y + 70);
+      });
+      if (!isFinite(minX)) return fit30kRing();
+      fitToBox(minX, maxX, minY, maxY);
+    }
+
+    function fit30kRing() {
+      const r = (RADIUS_KM + 1.5) * PX_PER_KM;
+      fitToBox(-r, r, -r - 20, r);
+    }
+
+    function renderRouteChips() {
+      const strip = document.getElementById("route-strip");
+      const routes = TIMELINE.map_layers.routes || [];
+      const allOn = routes.every(r => state.activeRoutes[r.id]);
+
+      const routeBtns = routes.map(r => {
+        const on = state.activeRoutes[r.id];
+        const isTemp = Boolean(r.tentative || r.dashed);
+        const label = r.id + (isTemp ? " [임시]" : (r.id === "EP4" ? " (30k+)" : ""));
+        return `
+          <button type="button" data-rt="${r.id}"
+            class="text-xs px-2 py-1 rounded-full border transition inline-flex items-center gap-1 font-semibold ${isTemp ? "border-dashed" : ""} ${
+              on ? (isTemp ? "bg-[var(--content)]/80 text-[var(--foreground)] opacity-85" : "bg-[var(--content)] text-[var(--foreground)]")
+                 : "opacity-45 bg-transparent text-[var(--muted-foreground)] border-[var(--border)]"
+            }"
+            style="${on ? `border-color:${r.visColor};` : ""}">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${r.visColor}; ${isTemp ? "opacity:0.65;" : ""}"></span>
+            <span>${label}</span>
+          </button>
+        `;
+      }).join("");
+
+      const allChip = `
+        <button id="btn-toggle-all-routes" type="button"
+          class="text-xs px-2.5 py-1 rounded-full border transition font-semibold ${
+            allOn ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+                  : "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)] hover:border-[var(--primary)]"
+          }">
+          ${allOn ? "EP1만" : "전체 보기"}
+        </button>
+      `;
+
+      strip.innerHTML = routeBtns + allChip;
+
+      strip.querySelectorAll("[data-rt]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const id = btn.getAttribute("data-rt");
+          state.activeRoutes[id] = !state.activeRoutes[id];
+          renderAll(true);
+        });
+      });
+
+      document.getElementById("btn-toggle-all-routes").addEventListener("click", () => {
+        const curAll = routes.every(r => state.activeRoutes[r.id]);
+        routes.forEach(r => { state.activeRoutes[r.id] = curAll ? Boolean(r.defaultVisible) : true; });
+        renderRouteChips();
+        renderHazardLegend();
+        renderDetail(false);
+        if (curAll) fit30kRing();
+        else fitActiveRoutes();
+      });
+    }
+
+    function renderHazardLegend() {
+      const activeRouteIds = new Set(getActiveRoutes().map(r => r.id));
+      const counts = { undead: 0, black_rain: 0, humanoid: 0, rift: 0, cult_fire: 0 };
+      (TIMELINE.map_layers.hazard_zones || []).forEach(hz => {
+        if (activeRouteIds.has(hz.episode) && counts[hz.type] !== undefined) counts[hz.type]++;
+      });
+
+      const bar = document.getElementById("hazard-legend");
+      bar.innerHTML = Object.entries(HAZARD_META).map(([key, meta]) => {
+        const on = state.activeHazards[key];
+        return `
+          <button type="button" data-hz="${key}"
+            class="text-xs px-2 py-1 rounded-full border transition inline-flex items-center gap-1 font-medium ${
+              on ? "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)]"
+                 : "opacity-45 bg-transparent text-[var(--muted-foreground)] border-dashed border-[var(--border)] line-through"
+            }"
+            style="${on ? `border-color:${meta.color}88;` : ""}">
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${meta.color}44; border:1.5px solid ${meta.color};"></span>
+            <span>${meta.label}</span>
+            <span class="text-[var(--muted-foreground)] tabular-nums">${counts[key]}</span>
+          </button>
+        `;
+      }).join("");
+
+      bar.querySelectorAll("[data-hz]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const k = btn.getAttribute("data-hz");
+          state.activeHazards[k] = !state.activeHazards[k];
+          renderHazardLegend();
+          renderMap();
+        });
+      });
+    }
+
+    function buildDetailHTML(locId) {
+      if (!locId || !locMap[locId]) {
+        const activeRoutes = getActiveRoutes();
+        return `
+          <div class="space-y-4">
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-2">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)]">활성 동선 요약 (${activeRoutes.length}개)</div>
+              ${activeRoutes.length ? activeRoutes.map(r => {
+                const totKm = computeRouteTotalKm(r);
+                const estWalkH = (totKm * 1.35) / 3.5;
+                return `
+                  <div class="p-2.5 rounded-lg bg-[var(--card)] border ${r.tentative ? 'border-dashed opacity-85' : ''} border-[var(--border)] text-xs space-y-1">
+                    <div class="flex items-center justify-between gap-2">
+                      <span class="font-bold inline-flex items-center gap-1.5">
+                        <span class="w-2.5 h-2.5 rounded-full" style="background:${r.visColor}"></span>
+                        ${r.id}${r.tentative ? " [임시]" : ""}
+                      </span>
+                      <span class="font-mono tabular-nums text-[var(--muted-foreground)]">약 ${totKm.toFixed(1)}km</span>
+                    </div>
+                    <div class="text-[var(--muted-foreground)]">폐허 우회 도보 추정: <strong class="text-[var(--foreground)]">약 ${estWalkH.toFixed(1)}시간</strong></div>
+                  </div>
+                `;
+              }).join("") : `<p class="text-xs text-[var(--muted-foreground)]">상단에서 에피소드 동선을 켜 주세요.</p>`}
+            </div>
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] space-y-1.5 text-xs">
+              <div class="font-semibold">지도 안내</div>
+              <div class="text-[var(--muted-foreground)]">• 기준점: <strong class="text-[var(--foreground)]">${locMap["LOC-SURFACE-GATE"]?.name || (MAP_UI.gate_fallback_label || "지상 출입구")}</strong></div>
+              <div class="text-[var(--muted-foreground)]">• 거점 핀을 탭하면 출입구 거리·위험 구역·두 거점 간 도보 시간 계산기가 열립니다.</div>
+            </div>
+          </div>
+        `;
+      }
+
+      const loc = locMap[locId];
+      const relatedRoutes = (TIMELINE.map_layers.routes || []).filter(r => r.path.includes(locId));
+      const hazardsHere = (TIMELINE.map_layers.hazard_zones || []).filter(hz => hz.location_id === locId);
+      const walkHours = (loc.distFromGate * 1.35) / 3.5;
+
+      let measureHTML = "";
+      if (state.measureToId && locMap[state.measureToId]?.pt) {
+        const target = locMap[state.measureToId];
+        const dKm = haversineKm(loc.lat, loc.lng, target.lat, target.lng);
+        const wH = (dKm * 1.35) / 3.5;
+        measureHTML = `
+          <div class="mt-2 p-2.5 rounded-lg bg-[var(--card)] border border-[var(--primary)]/50 text-xs space-y-0.5">
+            <div class="font-bold text-[var(--primary)]">직선 ${dKm.toFixed(1)} km · 폐허 우회 약 ${(dKm * 1.35).toFixed(1)} km</div>
+            <div class="text-[var(--muted-foreground)]">도보(3.5km/h): 약 <strong>${wH.toFixed(1)}시간</strong> (${wH > 8 ? "1박 이상 야영 권장" : "당일 이동 가능"})</div>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="space-y-3.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h2 class="text-sm sm:text-base font-bold">${loc.name}</h2>
+                ${loc.tentative ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--content)] border border-dashed border-[#e11d48] text-[#e11d48]">임시 좌표</span>` : ""}
+              </div>
+              <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${loc.area || ""}</div>
+            </div>
+            <button type="button" data-clear-loc="1"
+              class="hidden md:inline-block shrink-0 text-xs px-2 py-1 rounded-lg border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">닫기</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)] mb-0.5">기준점 거리</div>
+              <div class="font-bold tabular-nums">${loc.distFromGate.toFixed(1)} km</div>
+              <div class="mt-0.5 font-medium" style="color:${loc.outside30k ? '#dc2626' : '#059669'}">
+                ${loc.outside30k ? `${RADIUS_KM}km 반경 밖` : `${RADIUS_KM}km 수거권 내`}
+              </div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="text-[var(--muted-foreground)] mb-0.5">출입구 도보 추정</div>
+              <div class="font-bold tabular-nums">${loc.distFromGate < 0.1 ? "기준점" : `약 ${walkHours.toFixed(1)}시간`}</div>
+              <div class="mt-0.5 text-[var(--muted-foreground)] font-mono">${loc.lat.toFixed(3)}, ${loc.lng.toFixed(3)}</div>
+            </div>
+          </div>
+
+          <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs">
+            <div class="text-[var(--muted-foreground)] mb-0.5">설정·사건 메모</div>
+            <div class="leading-relaxed font-medium">${loc.note || ""}</div>
+          </div>
+
+          ${hazardsHere.length ? `
+            <div class="space-y-1.5">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)]">이 거점의 위험 구역 (${hazardsHere.length})</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${hazardsHere.map(hz => {
+                  const m = HAZARD_META[hz.type] || { label: hz.type, color: "#dc2626" };
+                  return `<span class="text-xs px-2 py-1 rounded-lg border ${hz.tentative ? 'border-dashed opacity-75' : ''} font-medium" style="color:${m.color}; border-color:${m.color}66; background:var(--content);">${m.label} · 반경 ${(hz.radius_m / 1000).toFixed(1)}km (${hz.episode})</span>`;
+                }).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          ${relatedRoutes.length ? `
+            <div class="space-y-1.5">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)]">경유 에피소드</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${relatedRoutes.map(r => `
+                  <button type="button" data-enable-rt="${r.id}"
+                    class="text-xs px-2.5 py-1 rounded-full border ${r.tentative ? 'border-dashed opacity-80' : ''} font-semibold transition"
+                    style="border-color:${r.visColor}; color:${r.visColor}; background:var(--content);">
+                    ${r.id}${r.tentative ? " [임시]" : ""}
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+          ` : ""}
+
+          <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs">
+            <label class="block font-semibold text-[var(--muted-foreground)] mb-1.5">다른 거점과 거리·이동시간 측정</label>
+            <select id="measure-select"
+              class="w-full text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)]">
+              <option value="">비교할 거점 선택...</option>
+              ${surfaceLocs.filter(s => s.id !== locId).map(s =>
+                `<option value="${s.id}" ${state.measureToId === s.id ? "selected" : ""}>${s.short || s.name}</option>`
+              ).join("")}
+            </select>
+            ${measureHTML}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDetail(openSheet = false) {
+      const html = buildDetailHTML(state.selectedLocId);
+      desktopDetail.innerHTML = html;
+      if (state.selectedLocId && locMap[state.selectedLocId]) {
+        sheetTitle.textContent = locMap[state.selectedLocId].short || locMap[state.selectedLocId].name;
+        mobileSheetBody.innerHTML = html;
+        if (openSheet && window.innerWidth < 768) {
+          sheetBackdrop.classList.remove("hidden");
+          mobileSheet.classList.remove("sheet-hidden");
+          mobileSheet.classList.add("sheet-enter");
+        }
+      } else {
+        closeMobileSheet();
+      }
+      bindDetailEvents(desktopDetail);
+      bindDetailEvents(mobileSheetBody);
+    }
+
+    function closeMobileSheet() {
+      sheetBackdrop.classList.add("hidden");
+      mobileSheet.classList.add("sheet-hidden");
+      mobileSheet.classList.remove("sheet-enter");
+    }
+
+    function bindDetailEvents(container) {
+      const sel = container.querySelector("#measure-select");
+      if (sel) sel.addEventListener("change", e => { state.measureToId = e.target.value || null; renderMap(); renderDetail(false); });
+      container.querySelectorAll("[data-clear-loc]").forEach(btn => btn.addEventListener("click", () => {
+        state.selectedLocId = null; state.measureToId = null; renderMap(); renderDetail(false);
+      }));
+      container.querySelectorAll("[data-enable-rt]").forEach(btn => btn.addEventListener("click", () => {
+        state.activeRoutes[btn.getAttribute("data-enable-rt")] = true; renderAll(true);
+      }));
+    }
+
+    function renderHanulStack() {
+      const gate = locMap["LOC-SURFACE-GATE"];
+      if (MAP_UI.underground_tab_label) document.getElementById("tab-hanul").textContent = MAP_UI.underground_tab_label;
+      if (MAP_UI.underground_title) document.getElementById("hanul-title").textContent = MAP_UI.underground_title;
+      document.getElementById("hanul-sub").textContent = `${gate ? gate.name : "지상 출입구"} 아래 지하 계층 구조 및 주요 거점`;
+      document.getElementById("hanul-count").textContent = `지하 ${undergroundLocs.length}곳`;
+
+      const tiers = [
+        { title: `지상 접점 — ${gate ? gate.name : (MAP_UI.gate_fallback_label || "지상 출입구")}`, depth: "0m", accent: "#0284c7", desc: gate?.note || "", items: [] },
+        ...(MAP_UI.underground_tiers || []).map(t => ({
+          title: t.title,
+          depth: t.depth,
+          accent: t.accent || "#0d9488",
+          desc: t.desc || "",
+          items: undergroundLocs.filter(l => (l.area || "").includes(t.area_match || ""))
+        }))
+      ];
+
+      document.getElementById("hanul-stack").innerHTML = tiers.map(t => `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4" style="border-left: 4px solid ${t.accent};">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-sm font-bold">${t.title}</h3>
+            <span class="shrink-0 text-xs font-mono px-2 py-0.5 rounded-md bg-[var(--content)] border border-[var(--border)]">${t.depth}</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1">${t.desc}</p>
+          ${t.items.length ? `
+            <div class="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              ${t.items.map(it => `
+                <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs space-y-1">
+                  <div class="font-bold">${it.name}</div>
+                  <p class="text-[var(--muted-foreground)] leading-snug">${it.note || ""}</p>
+                </div>
+              `).join("")}
+            </div>
+          ` : ""}
+        </div>
+      `).join("");
+    }
+
+    function renderAll(shouldFit = false) {
+      renderRouteChips();
+      renderHazardLegend();
+      renderDetail(false);
+      if (shouldFit && state.tab === "surface") fitActiveRoutes();
+      else renderMap();
+    }
+
+    // Pointer Pan / Pinch Zoom / Tap
+    const mapWrap = document.getElementById("map-wrap");
+    let mode = null, startClient = { x: 0, y: 0 }, startTransform = { x: 0, y: 0 }, moved = false, tapLocId = null;
+    const pointers = new Map();
+    let pinchDist = 0, pinchScale = 1;
+
+    mapWrap.addEventListener("pointerdown", e => {
+      if (e.target.closest("button") || e.target.closest("#hazard-legend")) return;
+      mapWrap.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size === 2) {
+        const pts = [...pointers.values()];
+        pinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        pinchScale = state.transform.scale;
+        mode = "pinch";
+        return;
+      }
+      const mk = e.target.closest(".marker-group");
+      tapLocId = mk ? mk.getAttribute("data-loc-id") : null;
+      mode = "pan";
+      startClient = { x: e.clientX, y: e.clientY };
+      startTransform = { x: state.transform.x, y: state.transform.y };
+      moved = false;
+    });
+
+    mapWrap.addEventListener("pointermove", e => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (mode === "pinch" && pointers.size === 2) {
+        const pts = [...pointers.values()];
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const rect = mapWrap.getBoundingClientRect();
+        zoomAround((pts[0].x + pts[1].x) / 2 - rect.left, (pts[0].y + pts[1].y) / 2 - rect.top, pinchScale * (dist / pinchDist));
+        return;
+      }
+      const dx = e.clientX - startClient.x, dy = e.clientY - startClient.y;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (!moved) return;
+      state.transform.x = startTransform.x + dx;
+      state.transform.y = startTransform.y + dy;
+      applyTransform(false);
+    });
+
+    function endPtr(e) {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      if (!moved && mode !== "pinch") {
+        if (tapLocId) {
+          state.selectedLocId = tapLocId;
+          if (state.measureToId === tapLocId) state.measureToId = null;
+          renderMap(); renderDetail(true);
+        } else if (state.selectedLocId) {
+          state.selectedLocId = null; state.measureToId = null; renderMap(); renderDetail(false);
+        }
+      }
+      if (pointers.size === 0) { mode = null; tapLocId = null; }
+    }
+    mapWrap.addEventListener("pointerup", endPtr);
+    mapWrap.addEventListener("pointercancel", endPtr);
+
+    function zoomAround(cx, cy, nextScale) {
+      const prev = state.transform.scale;
+      const clamped = Math.max(0.28, Math.min(4.2, nextScale));
+      state.transform.x = cx - ((cx - state.transform.x) / prev) * clamped;
+      state.transform.y = cy - ((cy - state.transform.y) / prev) * clamped;
+      state.transform.scale = clamped;
+      applyTransform(true);
+    }
+
+    mapWrap.addEventListener("wheel", e => {
+      e.preventDefault();
+      const rect = mapWrap.getBoundingClientRect();
+      zoomAround(e.clientX - rect.left, e.clientY - rect.top, state.transform.scale * (e.deltaY < 0 ? 1.14 : 0.88));
+    }, { passive: false });
+
+    document.getElementById("tab-surface").addEventListener("click", () => {
+      state.tab = "surface";
+      document.getElementById("view-surface").classList.remove("hidden");
+      document.getElementById("view-hanul").classList.add("hidden");
+      document.getElementById("route-strip").classList.remove("hidden");
+      document.getElementById("tab-surface").className = "px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+      document.getElementById("tab-hanul").className = "px-2 py-1 rounded-md font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+      requestAnimationFrame(() => fit30kRing());
+    });
+    document.getElementById("tab-hanul").addEventListener("click", () => {
+      state.tab = "hanul";
+      document.getElementById("view-surface").classList.add("hidden");
+      document.getElementById("view-hanul").classList.remove("hidden");
+      document.getElementById("route-strip").classList.add("hidden");
+      closeMobileSheet();
+      document.getElementById("tab-hanul").className = "px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition";
+      document.getElementById("tab-surface").className = "px-2 py-1 rounded-md font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+    });
+
+    document.getElementById("btn-zoom-in").addEventListener("click", () => { const r = mapWrap.getBoundingClientRect(); zoomAround(r.width/2, r.height/2, state.transform.scale * 1.25); });
+    document.getElementById("btn-zoom-out").addEventListener("click", () => { const r = mapWrap.getBoundingClientRect(); zoomAround(r.width/2, r.height/2, state.transform.scale * 0.80); });
+    document.getElementById("btn-zoom-fit").addEventListener("click", fitActiveRoutes);
+    document.getElementById("btn-zoom-30k").addEventListener("click", fit30kRing);
+    document.getElementById("btn-close-sheet").addEventListener("click", closeMobileSheet);
+    sheetBackdrop.addEventListener("click", closeMobileSheet);
+
+    window.addEventListener("resize", () => { if (state.tab === "surface") fit30kRing(); });
+
+    function applyBundle(bundle) {
+      TIMELINE = bundle.timeline || { locations: [], map_layers: { routes: [], hazard_zones: [] } };
+      MAP_UI = (bundle.extras && bundle.extras.map_ui) || {};
+      HAZARD_META = MAP_UI.hazard_meta || {};
+      SHORT_LABELS = MAP_UI.short_labels || {};
+      PREF_OFFSETS = MAP_UI.pref_offsets || {};
+
+      RADIUS_KM = Math.round(((TIMELINE.meta && TIMELINE.meta.scavenging_radius_m) || 30000) / 1000);
+      const gate = (TIMELINE.locations || []).find(l => l.id === "LOC-SURFACE-GATE");
+      if (gate && typeof gate.lat === "number") {
+        ORIGIN = { lat: gate.lat, lng: gate.lng };
+        KM_PER_DEG_LNG = 111.320 * Math.cos(ORIGIN.lat * Math.PI / 180);
+      }
+
+      locMap = {};
+      surfaceLocs = [];
+      undergroundLocs = [];
+      (TIMELINE.locations || []).forEach(l => {
+        l.short = SHORT_LABELS[l.id] || l.name;
+        l.prefOff = PREF_OFFSETS[l.id] || { dx: 0, dy: 20, anchor: "middle" };
+        l.kind = inferKind(l);
+        locMap[l.id] = l;
+        if (typeof l.lat === "number" && typeof l.lng === "number") {
+          l.pt = project(l.lat, l.lng);
+          l.distFromGate = haversineKm(ORIGIN.lat, ORIGIN.lng, l.lat, l.lng);
+          l.outside30k = l.distFromGate > RADIUS_KM;
+          surfaceLocs.push(l);
+        } else {
+          undergroundLocs.push(l);
+        }
+      });
+
+      (TIMELINE.map_layers.routes || []).forEach(r => {
+        r.visColor = ROUTE_COLOR_MAP[r.id] || r.color || "#0284c7";
+        if (typeof state.activeRoutes[r.id] !== "boolean") {
+          state.activeRoutes[r.id] = Boolean(r.defaultVisible);
+        }
+      });
+
+      buildDefs();
+      renderStaticLayers();
+      renderHanulStack();
+      renderRouteChips();
+      renderHazardLegend();
+      renderDetail(false);
+      requestAnimationFrame(() => fit30kRing());
+    }
+
+    window.addEventListener("message", e => {
+      if (!e.data) return;
+      if (e.data.type === "novel-theme") {
+        document.documentElement.classList.toggle("dark", e.data.theme === "dark");
+        renderStaticLayers();
+        renderMap();
+      } else if (e.data.type === "novel-data" && e.data.bundle) {
+        applyBundle(e.data.bundle);
+      }
+    });
+
+    function init() {
+      let bundle = null;
+      try { bundle = window.parent && window.parent.__NOVEL_BUNDLE__; } catch (_) {}
+      if (!bundle) {
+        location.replace("./index.html#map");
+        return;
+      }
+      applyBundle(bundle);
+    }
+
+    init();
+  </script>
+</body>
+</html>

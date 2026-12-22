@@ -1,0 +1,56 @@
+:root {
+  --background: #f8fafc;
+  --content: #f1f5f9;
+  --card: #ffffff;
+  --sidebar: #f8fafc;
+  --border: #e2e8f0;
+  --card-border: #e2e8f0;
+  --foreground: #0f172a;
+  --muted-foreground: #475569;
+  --placeholder: #94a3b8;
+  --primary: #0284c7;
+  --primary-foreground: #ffffff;
+  --secondary: #e0f2fe;
+  --secondary-foreground: #0369a1;
+  --success: #059669;
+  --warning: #d97706;
+  --error: #dc2626;
+}
+
+html.dark {
+  --background: #0b1120;
+  --content: #1e293b;
+  --card: #111827;
+  --sidebar: #0f172a;
+  --border: #334155;
+  --card-border: #334155;
+  --foreground: #f1f5f9;
+  --muted-foreground: #94a3b8;
+  --placeholder: #64748b;
+  --primary: #38bdf8;
+  --primary-foreground: #0b1120;
+  --secondary: #1e3a5f;
+  --secondary-foreground: #7dd3fc;
+  --success: #10b981;
+  --warning: #f59e0b;
+  --error: #f43f5e;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, -apple-system, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

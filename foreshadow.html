@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>복선 및 설정 관리</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./theme.css" />
+  <style>
+    html, body { margin: 0; padding: 0; min-height: 100%; }
+  </style>
+  <script>
+    (function () {
+      const p = new URLSearchParams(location.search).get("theme") || localStorage.getItem("novel_ops_theme");
+      if (p === "dark" || (!p && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased">
+
+  <!-- Sticky Sub-Header -->
+  <header class="sticky top-0 z-20 bg-[var(--card)]/95 backdrop-blur border-b border-[var(--border)] px-3 py-2 sm:px-5">
+    <div class="max-w-5xl mx-auto flex items-center justify-between gap-2">
+      <nav class="flex-1 grid grid-cols-3 gap-1 rounded-xl bg-[var(--content)] p-1 border border-[var(--border)] text-xs font-semibold max-w-md">
+        <button id="sub-fs" type="button" class="py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition">복선 관리</button>
+        <button id="sub-tl" type="button" class="py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">타임라인</button>
+        <button id="sub-rules" type="button" class="py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">공식 규칙</button>
+      </nav>
+      <button id="btn-secret-toggle" type="button"
+        class="shrink-0 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:border-[var(--primary)] transition inline-flex items-center gap-1.5">
+        <span id="secret-dot" class="w-2 h-2 rounded-full" style="background:#d97706;"></span>
+        <span id="secret-label">작가 진상 ON</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-5xl mx-auto px-3 py-3.5 sm:px-5 sm:py-5 pb-12">
+
+    <!-- SECTION 1: 복선 관리 -->
+    <section id="panel-fs" class="space-y-3.5">
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5">
+          <div class="text-lg font-extrabold tabular-nums" style="color:#dc2626;" id="kpi-unres">-</div>
+          <div class="text-xs text-[var(--muted-foreground)]">미회수</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5">
+          <div class="text-lg font-extrabold tabular-nums" style="color:#d97706;" id="kpi-part">-</div>
+          <div class="text-xs text-[var(--muted-foreground)]">부분회수</div>
+        </div>
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-2.5">
+          <div class="text-lg font-extrabold tabular-nums" style="color:#059669;" id="kpi-done">-</div>
+          <div class="text-xs text-[var(--muted-foreground)]">회수완료</div>
+        </div>
+      </div>
+
+      <!-- Dynamic Active Reminders Box -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5" style="border-left: 4px solid #d97706;">
+        <button id="btn-remind-toggle" type="button" class="w-full flex items-center justify-between gap-2 text-left">
+          <div class="min-w-0">
+            <div class="text-xs font-bold" style="color:#d97706;">⚡ 현재 시점 핵심 리마인드</div>
+            <div id="remind-sub" class="text-xs text-[var(--muted-foreground)] mt-0.5">미회수 활성 복선 체크포인트</div>
+          </div>
+          <span id="remind-chevron" class="text-xs text-[var(--muted-foreground)] shrink-0">접기 ▲</span>
+        </button>
+        <ul id="remind-list" class="mt-2.5 pt-2.5 border-t border-[var(--border)] space-y-1.5 text-xs leading-relaxed"></ul>
+      </div>
+
+      <div class="space-y-2">
+        <div id="fs-filters" class="flex flex-wrap items-center gap-1.5"></div>
+        <input id="fs-search" type="search" placeholder="복선 ID, 키워드, 회차 검색..."
+          class="w-full text-xs px-3 py-2 rounded-xl border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]" />
+      </div>
+
+      <div id="fs-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+    </section>
+
+    <!-- SECTION 2: 타임라인 & 최신 상태 -->
+    <section id="panel-tl" class="hidden space-y-4">
+      <div id="latest-snapshot" class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-2.5"></div>
+      <div id="tl-tabs" class="flex flex-wrap gap-1.5"></div>
+      <div id="tl-content" class="space-y-2.5"></div>
+    </section>
+
+    <!-- SECTION 3: 설정 충돌 방지 공식 규칙 -->
+    <section id="panel-rules" class="hidden space-y-3.5">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 space-y-2.5" style="border-left: 4px solid #dc2626;">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold">설정 충돌 방지 공식 규칙 (최우선 기준)</h2>
+          <span class="text-xs text-[var(--muted-foreground)]">정본 확정</span>
+        </div>
+        <div id="rules-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 sm:p-4 text-xs space-y-1.5">
+        <div class="font-bold">자동 동기화 운영 원칙</div>
+        <div id="sync-notes-list" class="space-y-1"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    let FS_DATA = { items: [] };
+    let TL_DATA = { episodes: [], planned_arcs_reference: [], historical_anchors: [], locations: [] };
+    let EXTRAS = {};
+
+    const state = {
+      sub: "fs",
+      showSecrets: true,
+      fsFilter: "ACTIVE",
+      fsSearch: "",
+      tlSub: "written"
+    };
+
+    const STATUS_STYLE = {
+      "미회수":   { color: "#dc2626", bg: "#dc262618" },
+      "부분회수": { color: "#d97706", bg: "#d9770618" },
+      "회수완료": { color: "#059669", bg: "#05966918" }
+    };
+
+    function renderForeshadow() {
+      const all = FS_DATA.items || [];
+      const unres = all.filter(i => i.status === "미회수").length;
+      const part = all.filter(i => i.status === "부분회수").length;
+      const done = all.filter(i => i.status === "회수완료").length;
+      document.getElementById("kpi-unres").textContent = unres;
+      document.getElementById("kpi-part").textContent = part;
+      document.getElementById("kpi-done").textContent = done;
+
+      // Dynamic priority reminders (short-term unresolved + key active items with reminder)
+      const remindItems = all.filter(i => i.status !== "회수완료" && i.reminder).slice(0, 6);
+      document.getElementById("remind-sub").textContent = `${FS_DATA.meta?.last_updated_episode || "최신"} 기준 · 필수 체크 ${remindItems.length}건`;
+      document.getElementById("remind-list").innerHTML = remindItems.map(i =>
+        `<li>• <strong>[${i.id}]</strong> ${i.title} — <span class="text-[var(--muted-foreground)]">${i.reminder}</span></li>`
+      ).join("");
+
+      const filters = [
+        { id: "ACTIVE",   label: `미회수·부분 (${unres + part})` },
+        { id: "ALL",      label: `전체 (${all.length})` },
+        { id: "단기",     label: "단기" },
+        { id: "중기",     label: "중기" },
+        { id: "장기",     label: "장기" },
+        { id: "회수완료", label: `회수완료 (${done})` }
+      ];
+      const fBox = document.getElementById("fs-filters");
+      fBox.innerHTML = filters.map(f => {
+        const active = state.fsFilter === f.id;
+        return `<button type="button" data-fsf="${f.id}" class="text-xs px-2.5 py-1 rounded-full border font-semibold transition ${
+          active ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+                 : "bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]"
+        }">${f.label}</button>`;
+      }).join("");
+      fBox.querySelectorAll("[data-fsf]").forEach(btn => btn.addEventListener("click", () => {
+        state.fsFilter = btn.getAttribute("data-fsf");
+        renderForeshadow();
+      }));
+
+      const q = state.fsSearch.trim().toLowerCase();
+      // Sort active first, then resolved
+      const ordered = all.slice().sort((a, b) => (a.status === "회수완료" ? 1 : 0) - (b.status === "회수완료" ? 1 : 0));
+      const items = ordered.filter(it => {
+        if (state.fsFilter === "ACTIVE" && it.status === "회수완료") return false;
+        if (state.fsFilter === "회수완료" && it.status !== "회수완료") return false;
+        if (["단기", "중기", "장기"].includes(state.fsFilter) && it.tier !== state.fsFilter) return false;
+        if (q) {
+          const hay = [it.id, it.tier, it.title, it.public_clue, state.showSecrets ? it.author_secret : "", it.target_payoff || "", it.reminder || ""].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      const list = document.getElementById("fs-list");
+      if (!items.length) {
+        list.innerHTML = `<div class="col-span-full text-center py-10 text-xs text-[var(--muted-foreground)]">조건에 맞는 복선이 없습니다.</div>`;
+        return;
+      }
+
+      list.innerHTML = items.map(it => {
+        const st = STATUS_STYLE[it.status] || STATUS_STYLE["미회수"];
+        return `
+          <article class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-[var(--content)] border border-[var(--border)]">${it.id}</span>
+                <span class="text-xs px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">${it.tier}</span>
+                <span class="text-xs px-2 py-0.5 rounded-full font-bold" style="color:${st.color}; background:${st.bg};">${it.status}</span>
+              </div>
+              <span class="shrink-0 text-xs text-[var(--muted-foreground)]">${it.first_seen || ""} → ${it.last_seen || ""}</span>
+            </div>
+            <h3 class="text-sm font-bold leading-snug">${it.title}</h3>
+            <div class="space-y-1.5 text-xs leading-relaxed">
+              <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+                <div class="font-semibold text-[var(--muted-foreground)] mb-0.5">공개 단서</div>
+                <div>${it.public_clue || ""}</div>
+              </div>
+              ${state.showSecrets && it.author_secret ? `
+                <div class="p-2.5 rounded-xl border border-dashed" style="border-color:#7c3aed66; background:#7c3aed0d;">
+                  <div class="font-semibold mb-0.5" style="color:#7c3aed;">작가용 진상 · 회수 목표</div>
+                  <div>${it.author_secret}</div>
+                  ${it.target_payoff ? `<div class="mt-1 text-[var(--muted-foreground)]">예정 회수: <strong class="text-[var(--foreground)]">${it.target_payoff}</strong></div>` : ""}
+                </div>
+              ` : (it.target_payoff ? `<div class="text-[var(--muted-foreground)] px-1">예정 회수: ${it.target_payoff}</div>` : "")}
+              ${it.reminder ? `<div class="p-2 rounded-xl text-xs" style="background:#d9770612; border:1px solid #d9770644;"><span class="font-bold" style="color:#d97706;">메모:</span> ${it.reminder}</div>` : ""}
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderTimeline() {
+      const eps = TL_DATA.episodes || [];
+      const latest = eps[eps.length - 1];
+      const gate = (TL_DATA.locations || []).find(l => l.id === "LOC-SURFACE-GATE");
+
+      const snapBox = document.getElementById("latest-snapshot");
+      if (latest) {
+        const sc = latest.state_changes || {};
+        const scEntries = Object.entries(sc).map(([k, v]) => {
+          const valStr = typeof v === "object" ? JSON.stringify(v).replace(/[\{\}"]/g, "").replace(/,/g, " · ") : String(v);
+          return `<div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs"><div class="text-[var(--muted-foreground)] font-mono">${k}</div><div class="font-semibold mt-0.5 leading-snug">${valStr}</div></div>`;
+        }).join("");
+        snapBox.innerHTML = `
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h2 class="text-sm font-bold">최신 회차 상태 스냅샷 (${latest.ep} · ${latest.title})</h2>
+            <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)]">${latest.day_offset || ""}</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">${scEntries}</div>
+          ${gate ? `<div class="text-xs text-[var(--muted-foreground)] pt-1">지상 기준점: <strong class="text-[var(--foreground)]">${gate.name}</strong> (<code>${gate.lat}, ${gate.lng}</code> · 반경 ${Math.round(((TL_DATA.meta?.scavenging_radius_m) || 30000)/1000)}km)</div>` : ""}
+        `;
+      }
+
+      const subTabs = [
+        { id: "written", label: `원고 확정 (${eps.length}화)` },
+        { id: "planned", label: `예정 아크 (${(TL_DATA.planned_arcs_reference || []).length})` },
+        { id: "history", label: `역사 연표 (${(TL_DATA.historical_anchors || []).length})` }
+      ];
+      const bar = document.getElementById("tl-tabs");
+      bar.innerHTML = subTabs.map(t => {
+        const active = state.tlSub === t.id;
+        return `<button type="button" data-tls="${t.id}" class="text-xs px-3 py-1.5 rounded-full border font-semibold transition ${
+          active ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+                 : "bg-[var(--card)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]"
+        }">${t.label}</button>`;
+      }).join("");
+      bar.querySelectorAll("[data-tls]").forEach(btn => btn.addEventListener("click", () => {
+        state.tlSub = btn.getAttribute("data-tls");
+        renderTimeline();
+      }));
+
+      const box = document.getElementById("tl-content");
+      if (state.tlSub === "written") {
+        box.innerHTML = eps.map(e => `
+          <article class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-2" style="border-left: 4px solid #0284c7;">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="shrink-0 text-xs font-bold px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)]">${e.ep}</span>
+                <h3 class="text-sm font-bold truncate">${e.title}</h3>
+              </div>
+              <span class="shrink-0 text-xs font-mono text-[var(--muted-foreground)]">${e.day_offset || ""}</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${e.summary || ""}</p>
+          </article>
+        `).join("");
+      } else if (state.tlSub === "planned") {
+        if (!state.showSecrets) {
+          box.innerHTML = `<div class="bg-[var(--card)] border border-dashed border-[var(--border)] rounded-2xl p-6 text-center text-xs text-[var(--muted-foreground)]">상단의 <strong>작가 진상 ON</strong>을 켜면 예정 아크가 표시됩니다.</div>`;
+          return;
+        }
+        box.innerHTML = (TL_DATA.planned_arcs_reference || []).map(a => `
+          <article class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 space-y-1.5" style="border-left: 4px solid #7c3aed;">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <h3 class="text-sm font-bold">${a.arc}</h3>
+              <span class="text-xs px-2 py-0.5 rounded-full bg-[var(--content)] border border-[var(--border)] text-[var(--muted-foreground)]">${a.status || ""}</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${a.outline || ""}</p>
+          </article>
+        `).join("");
+      } else {
+        box.innerHTML = (TL_DATA.historical_anchors || []).map(h => `
+          <article class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-4">
+            <span class="shrink-0 sm:w-36 text-xs font-bold text-[var(--primary)]">${h.time}</span>
+            <p class="text-xs leading-relaxed">${h.event}</p>
+          </article>
+        `).join("");
+      }
+    }
+
+    function switchSub(id) {
+      state.sub = id;
+      ["fs", "tl", "rules"].forEach(k => {
+        document.getElementById(`panel-${k}`).classList.toggle("hidden", k !== id);
+        document.getElementById(`sub-${k}`).className = k === id
+          ? "py-1 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition"
+          : "py-1 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+      });
+    }
+
+    document.getElementById("sub-fs").addEventListener("click", () => switchSub("fs"));
+    document.getElementById("sub-tl").addEventListener("click", () => switchSub("tl"));
+    document.getElementById("sub-rules").addEventListener("click", () => switchSub("rules"));
+
+    document.getElementById("btn-secret-toggle").addEventListener("click", () => {
+      state.showSecrets = !state.showSecrets;
+      document.getElementById("secret-label").textContent = state.showSecrets ? "작가 진상 ON" : "공개만 보기";
+      document.getElementById("secret-dot").style.background = state.showSecrets ? "#d97706" : "#059669";
+      renderForeshadow();
+      renderTimeline();
+    });
+
+    document.getElementById("btn-remind-toggle").addEventListener("click", () => {
+      const ul = document.getElementById("remind-list");
+      const hidden = ul.classList.toggle("hidden");
+      document.getElementById("remind-chevron").textContent = hidden ? "펼치기 ▼" : "접기 ▲";
+    });
+
+    document.getElementById("fs-search").addEventListener("input", e => {
+      state.fsSearch = e.target.value;
+      renderForeshadow();
+    });
+
+    function renderRules() {
+      const rules = EXTRAS.canon_rules || [];
+      document.getElementById("rules-grid").innerHTML = rules.map(r => `
+        <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+          <div class="font-bold">${r.title || ""}</div>
+          <p class="text-[var(--muted-foreground)] mt-0.5 leading-snug">${r.body || ""}</p>
+        </div>
+      `).join("");
+
+      const notes = EXTRAS.sync_notes || [];
+      document.getElementById("sync-notes-list").innerHTML = notes.map(n =>
+        `<div class="text-[var(--muted-foreground)]">• ${n}</div>`
+      ).join("");
+    }
+
+    function applyBundle(bundle) {
+      FS_DATA = bundle.foreshadowing || { items: [] };
+      TL_DATA = bundle.timeline || { episodes: [], planned_arcs_reference: [], historical_anchors: [], locations: [] };
+      EXTRAS = bundle.extras || {};
+      renderForeshadow();
+      renderTimeline();
+      renderRules();
+    }
+
+    window.addEventListener("message", e => {
+      if (!e.data) return;
+      if (e.data.type === "novel-theme") {
+        document.documentElement.classList.toggle("dark", e.data.theme === "dark");
+      } else if (e.data.type === "novel-data" && e.data.bundle) {
+        applyBundle(e.data.bundle);
+      }
+    });
+
+    function init() {
+      let bundle = null;
+      try { bundle = window.parent && window.parent.__NOVEL_BUNDLE__; } catch (_) {}
+      if (!bundle) {
+        location.replace("./index.html#foreshadow");
+        return;
+      }
+      applyBundle(bundle);
+    }
+
+    init();
+  </script>
+</body>
+</html>

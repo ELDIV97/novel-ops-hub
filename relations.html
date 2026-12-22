@@ -1,0 +1,1005 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>인물 설정 및 관계도</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./theme.css" />
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+    .svg-label-halo { paint-order: stroke; stroke: var(--background); stroke-width: 5px; stroke-linejoin: round; }
+    .aura-label-halo { paint-order: stroke; stroke: var(--background); stroke-width: 4px; stroke-linejoin: round; }
+    .node-group { cursor: grab; transition: opacity 0.2s ease; }
+    .node-group:active { cursor: grabbing; }
+    .edge-group { transition: opacity 0.2s ease; }
+    .edge-hit { cursor: pointer; }
+    .sheet-enter { transform: translateY(0); }
+    .sheet-hidden { transform: translateY(105%); }
+  </style>
+  <script>
+    (function () {
+      const p = new URLSearchParams(location.search).get("theme") || localStorage.getItem("novel_ops_theme");
+      if (p === "dark" || (!p && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased flex flex-col h-full w-full overflow-hidden">
+
+  <!-- Compact Sub-Header -->
+  <header class="shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-3 py-2 sm:px-4 z-20">
+    <div class="flex items-center justify-between gap-2 min-w-0">
+      <div id="faction-strip" class="flex-1 flex flex-wrap items-center gap-1 min-w-0"></div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btn-snapshot" type="button"
+          class="text-xs font-medium px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:border-[var(--primary)] transition inline-flex items-center gap-1">
+          <span id="snapshot-dot" class="w-2 h-2 rounded-full" style="background:#d97706;"></span>
+          <span id="snapshot-label">전체</span>
+        </button>
+        <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--content)] p-0.5 text-xs">
+          <button id="tab-graph" type="button" class="px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition">관계도</button>
+          <button id="tab-list" type="button" class="px-2 py-1 rounded-md font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">인물표</button>
+        </div>
+        <button id="btn-search-toggle" type="button"
+          class="text-xs px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition inline-flex items-center gap-1">
+          <span>검색</span>
+          <span id="search-badge" class="hidden w-1.5 h-1.5 rounded-full bg-[var(--primary)]"></span>
+        </button>
+      </div>
+    </div>
+
+    <div id="search-panel" class="hidden mt-2 pt-2 border-t border-[var(--border)] flex items-center gap-1.5">
+      <input id="search-input" type="search" placeholder="인물명, 이능, 역할, 관계 키워드 검색..."
+        class="flex-1 min-w-0 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]" />
+      <button id="btn-reset-all" type="button"
+        class="shrink-0 text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">초기화</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 min-h-0 flex relative overflow-hidden">
+
+    <!-- GRAPH VIEW -->
+    <section id="view-graph" class="flex-1 min-w-0 min-h-0 flex relative">
+      <div id="graph-wrap" class="flex-1 min-w-0 min-h-0 relative overflow-hidden select-none touch-none bg-[var(--background)]">
+        <svg id="graph-svg" class="w-full h-full block" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <filter id="aura-blur" x="-25%" y="-25%" width="150%" height="150%">
+              <feGaussianBlur stdDeviation="9" />
+            </filter>
+            <marker id="arrow-end-friendly" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#059669" />
+            </marker>
+            <marker id="arrow-start-friendly" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 9 1.6 L 1 5 L 9 8.4 z" fill="#059669" />
+            </marker>
+            <marker id="arrow-end-hostile" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#dc2626" />
+            </marker>
+            <marker id="arrow-start-hostile" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 9 1.6 L 1 5 L 9 8.4 z" fill="#dc2626" />
+            </marker>
+            <marker id="arrow-end-alliance" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#d97706" />
+            </marker>
+            <marker id="arrow-start-alliance" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 9 1.6 L 1 5 L 9 8.4 z" fill="#d97706" />
+            </marker>
+            <marker id="arrow-end-secret" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 1 1.6 L 9 5 L 1 8.4 z" fill="#7c3aed" />
+            </marker>
+            <marker id="arrow-start-secret" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M 9 1.6 L 1 5 L 9 8.4 z" fill="#7c3aed" />
+            </marker>
+          </defs>
+          <g id="viewport">
+            <g id="layer-auras"></g>
+            <g id="layer-edges"></g>
+            <g id="layer-nodes"></g>
+            <g id="layer-edge-labels"></g>
+          </g>
+        </svg>
+
+        <div id="edge-toast" class="hidden absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] sm:max-w-md bg-[var(--card)]/95 border border-[var(--border)] rounded-xl px-3 py-2 text-xs shadow-md pointer-events-none z-10"></div>
+        <div id="graph-hint" class="absolute left-2.5 top-2.5 bg-[var(--card)]/90 border border-[var(--border)] rounded-lg px-2.5 py-1 text-xs text-[var(--muted-foreground)] pointer-events-none">
+          인물 탭: 관계 강조 · 하단 범례 탭: 선 켜기/끄기
+        </div>
+
+        <div class="absolute right-2.5 bottom-24 sm:bottom-16 flex flex-col gap-1.5 z-10">
+          <button id="btn-zoom-in" type="button" aria-label="확대"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--foreground)] text-base font-semibold shadow-sm hover:border-[var(--primary)] active:scale-95 transition">+</button>
+          <button id="btn-zoom-out" type="button" aria-label="축소"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--foreground)] text-base font-semibold shadow-sm hover:border-[var(--primary)] active:scale-95 transition">−</button>
+          <button id="btn-zoom-fit" type="button" aria-label="화면 맞춤"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium shadow-sm hover:border-[var(--primary)] active:scale-95 transition">맞춤</button>
+          <button id="btn-relayout" type="button" aria-label="정렬 초기화"
+            class="w-9 h-9 rounded-xl bg-[var(--card)]/95 border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] text-xs font-medium shadow-sm hover:border-[var(--primary)] active:scale-95 transition">정렬</button>
+        </div>
+
+        <div class="absolute inset-x-2 bottom-2 z-10 pointer-events-none flex justify-center sm:justify-start">
+          <div id="legend-bar"
+            class="pointer-events-auto max-w-full flex flex-wrap items-center justify-center sm:justify-start gap-1 bg-[var(--card)]/95 border border-[var(--border)] rounded-2xl px-2 py-1.5 shadow-sm">
+          </div>
+        </div>
+      </div>
+
+      <aside id="desktop-detail" class="hidden md:flex md:flex-col w-80 lg:w-96 shrink-0 bg-[var(--card)] border-l border-[var(--border)] min-h-0 overflow-y-auto p-4"></aside>
+    </section>
+
+    <!-- CHARACTER SETTINGS LIST VIEW -->
+    <section id="view-list" class="hidden flex-1 min-w-0 min-h-0 overflow-y-auto p-3 sm:p-4">
+      <div id="list-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-w-6xl mx-auto pb-8"></div>
+    </section>
+
+    <!-- Mobile Bottom Sheet -->
+    <div id="sheet-backdrop" class="md:hidden fixed inset-0 bg-black/40 z-30 hidden"></div>
+    <div id="mobile-sheet"
+      class="md:hidden fixed inset-x-0 bottom-0 z-40 bg-[var(--card)] border-t border-[var(--border)] rounded-t-2xl max-h-[78vh] flex flex-col shadow-xl transition-transform duration-200 sheet-hidden">
+      <div class="shrink-0 flex items-center justify-between px-4 pt-3 pb-2 border-b border-[var(--border)]">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-8 h-1 rounded-full bg-[var(--border)] inline-block"></span>
+          <span id="sheet-title" class="text-sm font-bold truncate">인물 상세</span>
+        </div>
+        <button id="btn-close-sheet" type="button"
+          class="text-xs px-2.5 py-1 rounded-lg bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">닫기</button>
+      </div>
+      <div id="mobile-sheet-body" class="flex-1 min-h-0 overflow-y-auto p-4"></div>
+    </div>
+  </main>
+
+  <script>
+    const FACTION_COLORS = {
+      "F-TEAM":  "#0284c7",
+      "F-HANUL": "#0d9488",
+      "F-SEO":   "#9333ea",
+      "F-WHITE": "#dc2626",
+      "F-AI":    "#d97706",
+      "F-IND":   "#db2777"
+    };
+
+    let CHAR_EXTRAS = {};
+    let EDGE_SHORT_LABELS = {};
+    let REL_UI = {};
+
+    const ROLE_ICON_PATHS = {
+      bolt:   "M13 2 L4 14 H11 L10 22 L20 10 H13 Z",
+      loop:   "M4 12 A8 8 0 1 1 6.5 18 M4 12 L2 9 M4 12 L7.5 11.5 M12 7 V12 L15.5 14",
+      spark:  "M12 3 L14.5 9.5 L21 12 L14.5 14.5 L12 21 L9.5 14.5 L3 12 L9.5 9.5 Z",
+      shield: "M12 3 L19 6 V12 C19 16.5 16 19.8 12 21 C8 19.8 5 16.5 5 12 V6 Z",
+      flame:  "M12 2.5 C15.5 6.5 18 9.5 18 13.5 A6 6 0 1 1 6 13.5 C6 10.5 8 8 9.5 6.5 C9.5 9 11 10 12 10 C11.5 7.5 12 5 12 2.5 Z",
+      blade:  "M19 5 L8 16 M15 5 H19 V9 M6 14 L10 18 M5 19 L8 16",
+      trade:  "M4 8 H18 M15 5 L18 8 L15 11 M20 16 H6 M9 13 L6 16 L9 19",
+      wrench: "M14.5 6.5 A4.5 4.5 0 0 0 8.5 12.5 L4 17 L7 20 L11.5 15.5 A4.5 4.5 0 0 0 17.5 9.5 L15 12 L12 9 Z",
+      badge:  "M12 3 L18.5 6.5 V12.5 C18.5 16.5 15.5 19.5 12 21 C8.5 19.5 5.5 16.5 5.5 12.5 V6.5 Z M12 8.5 V13 M12 16 H12.05",
+      user:   "M12 11 A3.5 3.5 0 1 0 12 4 A3.5 3.5 0 1 0 12 11 Z M5 20 C5.5 16.5 8.5 14.5 12 14.5 C15.5 14.5 18.5 16.5 19 20",
+      heart:  "M12 20 C12 20 4.5 15 4.5 9.5 A4.2 4.2 0 0 1 12 7 A4.2 4.2 0 0 1 19.5 9.5 C19.5 15 12 20 12 20 Z",
+      pillar: "M4 20 H20 M5 8 H19 L12 4 Z M7 8 V20 M12 8 V20 M17 8 V20",
+      chip:   "M7 7 H17 V17 H7 Z M10 10 H14 V14 H10 Z M10 3 V7 M14 3 V7 M10 17 V21 M14 17 V21 M3 10 H7 M3 14 H7 M17 10 H21 M17 14 H21",
+      crown:  "M3 18 L5 8 L9.5 12.5 L12 6 L14.5 12.5 L19 8 L21 18 Z",
+      eye:    "M2.5 12 C5.5 7 9 5.5 12 5.5 C15 5.5 18.5 7 21.5 12 C18.5 17 15 18.5 12 18.5 C9 18.5 5.5 17 2.5 12 Z M12 15 A3 3 0 1 0 12 9 A3 3 0 1 0 12 15 Z",
+      claw:   "M5 19 C7 13 9 8 11 5 M10 20 C12 14 14 9 16 6 M15 19 C16.5 14.5 18 11 20 8",
+      chain:  "M9.5 14.5 L14.5 9.5 M7 17 A3.5 3.5 0 0 1 7 12 L9.5 9.5 A3.5 3.5 0 0 1 14.5 9.5 M17 7 A3.5 3.5 0 0 1 17 12 L14.5 14.5 A3.5 3.5 0 0 1 9.5 14.5",
+      cycle:  "M7 12 C7 9 9.5 8 12 12 C14.5 16 17 15 17 12 C17 9 14.5 8 12 12 C9.5 16 7 15 7 12 Z"
+    };
+
+    const EDGE_STYLES = {
+      friendly: { id: "friendly", label: "우호",      color: "#059669", width: 2.8, curve: 0.22 },
+      hostile:  { id: "hostile",  label: "적대",      color: "#dc2626", width: 3.2, curve: 0.25 },
+      alliance: { id: "alliance", label: "동맹·거래", color: "#d97706", width: 2.6, curve: 0.20 },
+      secret:   { id: "secret",   label: "비밀·과거", color: "#7c3aed", width: 2.4, curve: 0.46 }
+    };
+    const SPOILER_COLOR = "#475569";
+
+    let FACTION_GROUPS = [{ id: "ALL", label: "전체", factions: null }];
+    let AURA_GROUPS = [];
+
+    function getEdgeCategory(edge) {
+      const t = edge.type || "";
+      if (t.includes("적대") || t.includes("불신") || t.includes("협박") || t.includes("갈등")) return "hostile";
+      if (t.includes("비밀") || t.includes("특수") || t.includes("트라우마") || t.includes("과거") || t.includes("경계")) return "secret";
+      if (t.includes("동맹") || t.includes("거래") || t.includes("이용") || t.includes("공급") || t.includes("맹신")) return "alliance";
+      return "friendly";
+    }
+
+    let DATA = { factions: [], characters: [], edges: [] };
+    let factionMap = {};
+    let charMap = {};
+    let nodeRadiusMap = {};
+    let simNodes = {};
+    let simAlpha = 0, simRaf = null;
+
+    const state = {
+      showAllSnapshot: true,
+      factionGroup: "ALL",
+      activeCats: { friendly: true, hostile: true, alliance: true, secret: true, spoiler: true },
+      search: "",
+      selectedId: null,
+      hoveredNodeId: null,
+      hoveredEdgeId: null,
+      view: "graph",
+      transform: { x: 0, y: 0, scale: 1 }
+    };
+
+    const viewport = document.getElementById("viewport");
+    const layerAuras = document.getElementById("layer-auras");
+    const layerEdges = document.getElementById("layer-edges");
+    const layerNodes = document.getElementById("layer-nodes");
+    const layerEdgeLabels = document.getElementById("layer-edge-labels");
+    const desktopDetail = document.getElementById("desktop-detail");
+    const mobileSheet = document.getElementById("mobile-sheet");
+    const mobileSheetBody = document.getElementById("mobile-sheet-body");
+    const sheetBackdrop = document.getElementById("sheet-backdrop");
+    const sheetTitle = document.getElementById("sheet-title");
+    const listGrid = document.getElementById("list-grid");
+    const edgeToast = document.getElementById("edge-toast");
+    const graphHint = document.getElementById("graph-hint");
+
+    function seededRand(seed) {
+      let s = seed >>> 0;
+      return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+    }
+
+    function initSimNodes() {
+      simNodes = {};
+      const rand = seededRand(20261222);
+      const factionAnchor = {};
+      AURA_GROUPS.forEach(ag => ag.factions.forEach(fid => { factionAnchor[fid] = ag.anchor; }));
+
+      DATA.characters.forEach((c, idx) => {
+        const anc = factionAnchor[c.faction] || { x: 680, y: 460 };
+        const angle = (idx * 2.39996) + rand() * 0.35;
+        const spread = 105 + (idx % 4) * 52;
+        simNodes[c.id] = {
+          id: c.id,
+          x: anc.x + Math.cos(angle) * spread,
+          y: anc.y + Math.sin(angle) * spread,
+          vx: 0, vy: 0,
+          r: nodeRadiusMap[c.id] || 22,
+          anchor: anc, pinned: false
+        };
+      });
+      if (simNodes["C-DOJIN"])  { simNodes["C-DOJIN"].x = 475;  simNodes["C-DOJIN"].y = 285; }
+      if (simNodes["C-BAEKYA"]) { simNodes["C-BAEKYA"].x = 1215; simNodes["C-BAEKYA"].y = 285; }
+      if (simNodes["C-HYUNWOO"]){ simNodes["C-HYUNWOO"].x = 925; simNodes["C-HYUNWOO"].y = 235; }
+      if (simNodes["C-KWON"])   { simNodes["C-KWON"].x = 420;   simNodes["C-KWON"].y = 665; }
+    }
+
+    function tickSimulation(steps = 1) {
+      const ids = DATA.characters.map(c => c.id);
+      const n = ids.length;
+      for (let s = 0; s < steps; s++) {
+        const alpha = Math.max(simAlpha, 0.02);
+        for (let i = 0; i < n; i++) {
+          const a = simNodes[ids[i]];
+          for (let j = i + 1; j < n; j++) {
+            const b = simNodes[ids[j]];
+            let dx = b.x - a.x, dy = b.y - a.y;
+            let d2 = dx * dx + dy * dy;
+            if (d2 < 1) { dx = 0.5; dy = 0.5; d2 = 0.5; }
+            const d = Math.sqrt(d2);
+            const sameFaction = charMap[a.id].faction === charMap[b.id].faction;
+            const repel = (sameFaction ? 23500 : 34000) / (d2 + 220);
+            const fx = (dx / d) * repel * alpha, fy = (dy / d) * repel * alpha;
+            if (!a.pinned) { a.vx -= fx; a.vy -= fy; }
+            if (!b.pinned) { b.vx += fx; b.vy += fy; }
+          }
+        }
+        DATA.edges.forEach(e => {
+          const a = simNodes[e.from], b = simNodes[e.to];
+          if (!a || !b) return;
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const d = Math.hypot(dx, dy) || 1;
+          const sameGroup = a.anchor === b.anchor;
+          const force = (d - (sameGroup ? 215 : 360)) * (sameGroup ? 0.048 : 0.020) * alpha;
+          const fx = (dx / d) * force, fy = (dy / d) * force;
+          if (!a.pinned) { a.vx += fx; a.vy += fy; }
+          if (!b.pinned) { b.vx -= fx; b.vy -= fy; }
+        });
+        ids.forEach(id => {
+          const nd = simNodes[id];
+          if (nd.pinned) return;
+          nd.vx += (nd.anchor.x - nd.x) * 0.026 * alpha;
+          nd.vy += (nd.anchor.y - nd.y) * 0.026 * alpha;
+        });
+        ids.forEach(id => {
+          const nd = simNodes[id];
+          if (nd.pinned) { nd.vx = 0; nd.vy = 0; return; }
+          nd.vx *= 0.80; nd.vy *= 0.80;
+          const sp = Math.hypot(nd.vx, nd.vy);
+          if (sp > 20) { nd.vx = (nd.vx / sp) * 20; nd.vy = (nd.vy / sp) * 20; }
+          nd.x += nd.vx; nd.y += nd.vy;
+        });
+        const boxW = 184, boxH = 132;
+        for (let iter = 0; iter < 3; iter++) {
+          for (let i = 0; i < n; i++) {
+            const a = simNodes[ids[i]];
+            for (let j = i + 1; j < n; j++) {
+              const b = simNodes[ids[j]];
+              const dx = b.x - a.x, dy = b.y - a.y;
+              const ox = boxW - Math.abs(dx), oy = boxH - Math.abs(dy);
+              if (ox > 0 && oy > 0) {
+                if (ox < oy) {
+                  const push = (dx >= 0 ? ox : -ox) * 0.44;
+                  if (!a.pinned && !b.pinned) { a.x -= push; b.x += push; }
+                  else if (a.pinned && !b.pinned) b.x += push * 1.85;
+                  else if (!a.pinned && b.pinned) a.x -= push * 1.85;
+                } else {
+                  const push = (dy >= 0 ? oy : -oy) * 0.44;
+                  if (!a.pinned && !b.pinned) { a.y -= push; b.y += push; }
+                  else if (a.pinned && !b.pinned) b.y += push * 1.85;
+                  else if (!a.pinned && b.pinned) a.y -= push * 1.85;
+                }
+              }
+            }
+          }
+        }
+        simAlpha *= 0.985;
+      }
+    }
+
+    function runInitialSimulation() {
+      if (simRaf) { cancelAnimationFrame(simRaf); simRaf = null; }
+      initSimNodes();
+      simAlpha = 1.0;
+      tickSimulation(280);
+      simAlpha = 0;
+    }
+
+    function reheatSimulation(targetAlpha = 0.34) {
+      simAlpha = Math.max(simAlpha, targetAlpha);
+      if (simRaf) return;
+      const step = () => {
+        tickSimulation(2);
+        renderGraph();
+        if (simAlpha > 0.015 || pointerMode === "drag-node") simRaf = requestAnimationFrame(step);
+        else simRaf = null;
+      };
+      simRaf = requestAnimationFrame(step);
+    }
+
+    function computeConvexHull(pts) {
+      if (pts.length <= 2) return pts.slice();
+      const sorted = pts.slice().sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+      const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+      const lower = [];
+      for (const p of sorted) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop(); lower.push(p); }
+      const upper = [];
+      for (let i = sorted.length - 1; i >= 0; i--) { const p = sorted[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop(); upper.push(p); }
+      upper.pop(); lower.pop();
+      return lower.concat(upper);
+    }
+
+    function closedCatmullRomToBezier(pts) {
+      const n = pts.length;
+      if (n < 3) return "";
+      const tension = 0.22;
+      let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < n; i++) {
+        const p0 = pts[(i - 1 + n) % n], p1 = pts[i], p2 = pts[(i + 1) % n], p3 = pts[(i + 2) % n];
+        d += ` C ${(p1.x + (p2.x - p0.x) * tension).toFixed(1)} ${(p1.y + (p2.y - p0.y) * tension).toFixed(1)}, ${(p2.x - (p3.x - p1.x) * tension).toFixed(1)} ${(p2.y - (p3.y - p1.y) * tension).toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      }
+      return d + " Z";
+    }
+
+    function buildOrganicBlobPath(points, pad = 76) {
+      if (!points.length) return "";
+      if (points.length === 1) {
+        const p = points[0], r = pad + 10;
+        return `M ${p.x - r} ${p.y} A ${r} ${r} 0 1 0 ${p.x + r} ${p.y} A ${r} ${r} 0 1 0 ${p.x - r} ${p.y} Z`;
+      }
+      if (points.length === 2) {
+        const [a, b] = points;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 1;
+        const nx = -dy / d, ny = dx / d, ux = dx / d, uy = dy / d, r = pad;
+        return closedCatmullRomToBezier([
+          { x: a.x - ux * r, y: a.y - uy * r }, { x: a.x + nx * r, y: a.y + ny * r },
+          { x: b.x + nx * r, y: b.y + ny * r }, { x: b.x + ux * r, y: b.y + uy * r },
+          { x: b.x - nx * r, y: b.y - ny * r }, { x: a.x - nx * r, y: a.y - ny * r }
+        ]);
+      }
+      const hull = computeConvexHull(points);
+      const cx = hull.reduce((s, p) => s + p.x, 0) / hull.length;
+      const cy = hull.reduce((s, p) => s + p.y, 0) / hull.length;
+      const expanded = [];
+      for (let i = 0; i < hull.length; i++) {
+        const curr = hull[i], next = hull[(i + 1) % hull.length];
+        const d1 = Math.hypot(curr.x - cx, curr.y - cy) || 1;
+        expanded.push({ x: curr.x + ((curr.x - cx) / d1) * pad, y: curr.y + ((curr.y - cy) / d1) * pad });
+        if (Math.hypot(next.x - curr.x, next.y - curr.y) > 180) {
+          const mx = (curr.x + next.x) / 2, my = (curr.y + next.y) / 2, dm = Math.hypot(mx - cx, my - cy) || 1;
+          expanded.push({ x: mx + ((mx - cx) / dm) * (pad * 0.78), y: my + ((my - cy) / dm) * (pad * 0.78) });
+        }
+      }
+      return closedCatmullRomToBezier(expanded);
+    }
+
+    function getVisibleData() {
+      const q = state.search.trim().toLowerCase();
+      const groupObj = FACTION_GROUPS.find(g => g.id === state.factionGroup);
+      const allowedFactions = groupObj ? groupObj.factions : null;
+      const edgeMatch = new Set();
+      if (q) {
+        DATA.edges.forEach(e => {
+          if ((e.label + " " + e.shortLabel + " " + e.type).toLowerCase().includes(q)) {
+            edgeMatch.add(e.from); edgeMatch.add(e.to);
+          }
+        });
+      }
+      const visibleNodeIds = new Set();
+      const nodes = DATA.characters.filter(c => {
+        if (!state.showAllSnapshot && !c.introduced) return false;
+        if (allowedFactions && !allowedFactions.includes(c.faction)) return false;
+        if (q) {
+          const hay = [c.name, c.epithet || "", c.role || "", c.ability || "", c.appeared_ep || "", factionMap[c.faction]?.name || ""].join(" ").toLowerCase();
+          if (!hay.includes(q) && !edgeMatch.has(c.id)) return false;
+        }
+        visibleNodeIds.add(c.id);
+        return true;
+      });
+      const baseEdges = DATA.edges.filter(e => (!(!state.showAllSnapshot && e.spoiler)) && visibleNodeIds.has(e.from) && visibleNodeIds.has(e.to));
+      const edges = baseEdges.filter(e => state.activeCats[getEdgeCategory(e)] && (!e.spoiler || state.activeCats.spoiler));
+      return { nodes, edges, baseEdges, visibleNodeIds };
+    }
+
+    function getConnections(nodeId) { return getVisibleData().edges.filter(e => e.from === nodeId || e.to === nodeId); }
+
+    function el(tag, attrs = {}, parent = null) {
+      const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      if (parent) parent.appendChild(node);
+      return node;
+    }
+
+    function applyTransform() {
+      const { x, y, scale } = state.transform;
+      viewport.setAttribute("transform", `translate(${x}, ${y}) scale(${scale})`);
+    }
+
+    function fitToScreen(nodes) {
+      const wrap = document.getElementById("graph-wrap");
+      const rect = wrap.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const targetNodes = nodes && nodes.length ? nodes : DATA.characters;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      targetNodes.forEach(c => {
+        const p = simNodes[c.id]; if (!p) return;
+        minX = Math.min(minX, p.x - 105); maxX = Math.max(maxX, p.x + 105);
+        minY = Math.min(minY, p.y - 85);  maxY = Math.max(maxY, p.y + 92);
+      });
+      if (!isFinite(minX)) { minX = 0; maxX = 1400; minY = 0; maxY = 950; }
+      const isNarrow = rect.width < 640;
+      const padX = 20, padTop = 44, padBottom = isNarrow ? 104 : 72;
+      const availW = Math.max(180, rect.width - padX * 2), availH = Math.max(180, rect.height - padTop - padBottom);
+      const scale = Math.max(0.22, Math.min(availW / Math.max(260, maxX - minX), availH / Math.max(220, maxY - minY), 1.22));
+      state.transform.scale = scale;
+      state.transform.x = rect.width / 2 - ((minX + maxX) / 2) * scale;
+      state.transform.y = padTop + availH / 2 - ((minY + maxY) / 2) * scale;
+      applyTransform();
+    }
+
+    function computeCubicEdge(edge, idx) {
+      const p1 = simNodes[edge.from], p2 = simNodes[edge.to];
+      const dx = p2.x - p1.x, dy = p2.y - p1.y, dist = Math.hypot(dx, dy) || 1;
+      const nx = -dy / dist, ny = dx / dist;
+      const cat = getEdgeCategory(edge), style = EDGE_STYLES[cat];
+      const bend = Math.min(cat === "secret" ? 135 : 78, dist * style.curve) * (idx % 2 === 0 ? 1 : -1);
+      const c1x = p1.x + dx * 0.30 + nx * bend, c1y = p1.y + dy * 0.30 + ny * bend;
+      const c2x = p1.x + dx * 0.70 + nx * bend, c2y = p1.y + dy * 0.70 + ny * bend;
+      const t1 = Math.hypot(c1x - p1.x, c1y - p1.y) || 1, t2 = Math.hypot(p2.x - c2x, p2.y - c2y) || 1;
+      const sx = p1.x + ((c1x - p1.x) / t1) * (p1.r + (edge.bidir ? 9 : 5));
+      const sy = p1.y + ((c1y - p1.y) / t1) * (p1.r + (edge.bidir ? 9 : 5));
+      const ex = p2.x - ((p2.x - c2x) / t2) * (p2.r + 9);
+      const ey = p2.y - ((p2.y - c2y) / t2) * (p2.r + 9);
+      return {
+        d: `M ${sx.toFixed(1)} ${sy.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${ex.toFixed(1)} ${ey.toFixed(1)}`,
+        midX: 0.125 * sx + 0.375 * c1x + 0.375 * c2x + 0.125 * ex,
+        midY: 0.125 * sy + 0.375 * c1y + 0.375 * c2y + 0.125 * ey
+      };
+    }
+
+    function renderGraph() {
+      const { nodes, edges, visibleNodeIds } = getVisibleData();
+      if (state.selectedId && !visibleNodeIds.has(state.selectedId)) state.selectedId = null;
+
+      const focusNodeId = state.selectedId || state.hoveredNodeId;
+      const focusEdgeId = state.hoveredEdgeId;
+      const activeNodeSet = new Set();
+      if (focusNodeId) {
+        activeNodeSet.add(focusNodeId);
+        edges.forEach(e => { if (e.from === focusNodeId || e.to === focusNodeId) { activeNodeSet.add(e.from); activeNodeSet.add(e.to); } });
+      } else if (focusEdgeId) {
+        const fe = edges.find(e => e.id === focusEdgeId);
+        if (fe) { activeNodeSet.add(fe.from); activeNodeSet.add(fe.to); }
+      }
+      const hasFocus = Boolean(focusNodeId || focusEdgeId);
+
+      layerAuras.innerHTML = "";
+      AURA_GROUPS.forEach(ag => {
+        const pts = nodes.filter(c => ag.factions.includes(c.faction)).map(c => simNodes[c.id]).filter(Boolean);
+        if (!pts.length) return;
+        const blobD = buildOrganicBlobPath(pts, 76);
+        const g = el("g", { opacity: hasFocus ? "0.42" : "1" }, layerAuras);
+        el("path", { d: blobD, fill: ag.color, "fill-opacity": "0.07", filter: "url(#aura-blur)" }, g);
+        el("path", { d: blobD, fill: ag.color, "fill-opacity": "0.04", stroke: ag.color, "stroke-opacity": "0.22", "stroke-width": "1.5" }, g);
+        let topPt = pts[0]; pts.forEach(p => { if (p.y < topPt.y) topPt = p; });
+        const avgX = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+        const lbl = el("text", { x: avgX.toFixed(1), y: (topPt.y - 62).toFixed(1), "text-anchor": "middle", fill: ag.color, "font-size": "13", "font-weight": "700", opacity: "0.88", class: "aura-label-halo pointer-events-none" }, g);
+        lbl.textContent = ag.label;
+      });
+
+      layerEdges.innerHTML = "";
+      layerEdgeLabels.innerHTML = "";
+      const placedLabels = [];
+      edges.forEach((edge, idx) => {
+        if (!simNodes[edge.from] || !simNodes[edge.to]) return;
+        const cat = getEdgeCategory(edge), style = EDGE_STYLES[cat], geom = computeCubicEdge(edge, idx);
+        const isHighlighted = (focusNodeId && (edge.from === focusNodeId || edge.to === focusNodeId)) || (focusEdgeId && edge.id === focusEdgeId);
+        const opacity = hasFocus ? (isHighlighted ? 1.0 : 0.15) : (edge.spoiler ? 0.88 : 0.96);
+
+        const g = el("g", { class: "edge-group", opacity: String(opacity) }, layerEdges);
+        const attrs = {
+          d: geom.d, fill: "none", stroke: style.color,
+          "stroke-width": String(isHighlighted ? style.width + 1.0 : style.width),
+          "stroke-linecap": "round", "marker-end": `url(#arrow-end-${cat})`
+        };
+        if (edge.bidir) attrs["marker-start"] = `url(#arrow-start-${cat})`;
+        if (edge.spoiler) attrs["stroke-dasharray"] = "5 5";
+        el("path", attrs, g);
+
+        const hit = el("path", { d: geom.d, fill: "none", stroke: "transparent", "stroke-width": "15", class: "edge-hit", "data-edge-id": edge.id }, g);
+        hit.addEventListener("pointerenter", () => { if (pointerMode) return; state.hoveredEdgeId = edge.id; showEdgeToast(edge); renderGraph(); });
+        hit.addEventListener("pointerleave", () => { if (state.hoveredEdgeId === edge.id) { state.hoveredEdgeId = null; hideEdgeToast(); renderGraph(); } });
+        hit.addEventListener("click", ev => { ev.stopPropagation(); showEdgeToast(edge); state.hoveredEdgeId = edge.id; renderGraph(); });
+
+        if (isHighlighted) {
+          let lx = geom.midX, ly = geom.midY;
+          for (const prev of placedLabels) { if (Math.abs(lx - prev.x) < 82 && Math.abs(ly - prev.y) < 24) ly += 26; }
+          placedLabels.push({ x: lx, y: ly });
+          const txt = edge.shortLabel + (edge.spoiler ? " · 비공개" : "");
+          const pillW = Math.max(58, txt.length * 8.4 + 18);
+          const lg = el("g", { class: "pointer-events-none" }, layerEdgeLabels);
+          el("rect", { x: (lx - pillW / 2).toFixed(1), y: (ly - 11.5).toFixed(1), width: pillW.toFixed(1), height: "23", rx: "11.5", fill: "var(--card)", "fill-opacity": "0.97", stroke: style.color, "stroke-width": "1.6", "stroke-dasharray": edge.spoiler ? "4 3" : "none" }, lg);
+          const lt = el("text", { x: lx.toFixed(1), y: (ly + 4.2).toFixed(1), "text-anchor": "middle", fill: style.color, "font-size": "12", "font-weight": "700" }, lg);
+          lt.textContent = txt;
+        }
+      });
+
+      layerNodes.innerHTML = "";
+      nodes.forEach(c => {
+        const p = simNodes[c.id]; if (!p) return;
+        const ringColor = FACTION_COLORS[c.faction] || "#0284c7";
+        const r = p.r, isSelected = state.selectedId === c.id, isDimmed = hasFocus && !activeNodeSet.has(c.id), isDead = (c.status || "").includes("사망");
+
+        const g = el("g", { class: "node-group", "data-id": c.id, transform: `translate(${p.x.toFixed(1)}, ${p.y.toFixed(1)})`, opacity: isDimmed ? "0.22" : "1" }, layerNodes);
+        if (isSelected || state.hoveredNodeId === c.id) {
+          el("circle", { r: String(r + 6.5), fill: ringColor, "fill-opacity": "0.15", stroke: ringColor, "stroke-width": "2.4", "stroke-opacity": "0.88" }, g);
+        }
+        if (c.isGroupNode) {
+          const s = r * 1.95;
+          el("rect", { x: (-s / 2).toFixed(1), y: (-s * 0.44).toFixed(1), width: s.toFixed(1), height: (s * 0.88).toFixed(1), rx: "12", fill: "var(--card)", stroke: ringColor, "stroke-width": isSelected ? "3.6" : "2.8", "stroke-dasharray": "4 3" }, g);
+        } else {
+          el("circle", { r: String(r), fill: "var(--card)", stroke: ringColor, "stroke-width": isSelected ? "3.8" : "3.0", "stroke-dasharray": isDead ? "5 3" : "none" }, g);
+          el("circle", { r: String(Math.max(4, r - 3.5)), fill: ringColor, "fill-opacity": isDead ? "0.06" : "0.13" }, g);
+        }
+
+        const iconPath = ROLE_ICON_PATHS[c.icon] || ROLE_ICON_PATHS.user;
+        const iconSize = Math.round(r * 0.96), iconScale = iconSize / 24;
+        const ig = el("g", { transform: `translate(${(-iconSize / 2).toFixed(1)}, ${(-iconSize / 2).toFixed(1)}) scale(${iconScale.toFixed(3)})`, class: "pointer-events-none" }, g);
+        el("path", { d: iconPath, fill: "none", stroke: isDead ? "var(--muted-foreground)" : ringColor, "stroke-width": "2.1", "stroke-linecap": "round", "stroke-linejoin": "round" }, ig);
+
+        if (!c.introduced) el("circle", { cx: (r * 0.74).toFixed(1), cy: (-r * 0.74).toFixed(1), r: "4.8", fill: SPOILER_COLOR, stroke: "var(--card)", "stroke-width": "1.6" }, g);
+
+        const nameY = r + 18;
+        const nt = el("text", { x: "0", y: String(nameY), "text-anchor": "middle", fill: "var(--foreground)", "font-size": "13.5", "font-weight": isSelected ? "800" : "700", class: "svg-label-halo pointer-events-none" }, g);
+        nt.textContent = c.name;
+        if (c.epithet) {
+          const et = el("text", { x: "0", y: String(nameY + 16), "text-anchor": "middle", fill: "var(--muted-foreground)", "font-size": "12", "font-weight": "600", class: "svg-label-halo pointer-events-none" }, g);
+          et.textContent = `「${c.epithet}」`;
+        }
+
+        g.addEventListener("pointerenter", () => { if (pointerMode || window.innerWidth < 768) return; state.hoveredNodeId = c.id; renderGraph(); });
+        g.addEventListener("pointerleave", () => { if (state.hoveredNodeId === c.id) { state.hoveredNodeId = null; renderGraph(); } });
+      });
+    }
+
+    function showEdgeToast(edge) {
+      const st = EDGE_STYLES[getEdgeCategory(edge)];
+      edgeToast.innerHTML = `
+        <div class="flex items-center gap-1.5 flex-wrap font-bold">
+          <span>${charMap[edge.from]?.name || edge.from} ${edge.bidir ? "↔" : "→"} ${charMap[edge.to]?.name || edge.to}</span>
+          <span class="px-1.5 py-0.5 rounded text-xs" style="color:${st.color}; background:var(--content); border:1px solid ${st.color}55;">${edge.shortLabel}</span>
+          ${edge.spoiler ? `<span class="px-1.5 py-0.5 rounded text-xs" style="color:${SPOILER_COLOR}; border:1px dashed ${SPOILER_COLOR};">비공개</span>` : ""}
+        </div>
+        <p class="mt-1 text-[var(--muted-foreground)] leading-snug">${edge.label}</p>
+      `;
+      edgeToast.classList.remove("hidden");
+      graphHint.classList.add("hidden");
+    }
+
+    function hideEdgeToast() {
+      edgeToast.classList.add("hidden");
+      if (!state.selectedId) graphHint.classList.remove("hidden");
+    }
+
+    function renderLegendBar() {
+      const { baseEdges } = getVisibleData();
+      const counts = { friendly: 0, hostile: 0, alliance: 0, secret: 0, spoiler: 0 };
+      baseEdges.forEach(e => { counts[getEdgeCategory(e)]++; if (e.spoiler) counts.spoiler++; });
+
+      const items = [
+        { key: "friendly", label: "우호",      color: EDGE_STYLES.friendly.color, icon: "solid",  count: counts.friendly },
+        { key: "hostile",  label: "적대",      color: EDGE_STYLES.hostile.color,  icon: "solid",  count: counts.hostile },
+        { key: "alliance", label: "동맹·거래", color: EDGE_STYLES.alliance.color, icon: "solid",  count: counts.alliance },
+        { key: "secret",   label: "비밀·과거", color: EDGE_STYLES.secret.color,   icon: "curve",  count: counts.secret },
+        { key: "spoiler",  label: "비공개",    color: SPOILER_COLOR,              icon: "dashed", count: counts.spoiler }
+      ];
+      const bar = document.getElementById("legend-bar");
+      bar.innerHTML = items.map(it => {
+        const on = state.activeCats[it.key];
+        const dis = it.key === "spoiler" && !state.showAllSnapshot;
+        const svgIco = it.icon === "solid"
+          ? `<svg width="14" height="10" class="shrink-0"><line x1="1" y1="5" x2="13" y2="5" stroke="${it.color}" stroke-width="2.8" stroke-linecap="round"/></svg>`
+          : it.icon === "curve"
+            ? `<svg width="14" height="11" class="shrink-0"><path d="M 1 9 C 3.5 1, 10.5 1, 13 9" fill="none" stroke="${it.color}" stroke-width="2.4" stroke-linecap="round"/></svg>`
+            : `<svg width="16" height="10" class="shrink-0"><line x1="1" y1="5" x2="15" y2="5" stroke="${it.color}" stroke-width="2.4" stroke-dasharray="4 3" stroke-linecap="round"/></svg>`;
+        return `
+          <button type="button" data-legend="${it.key}" ${dis ? "disabled" : ""}
+            class="text-xs px-2 py-1 rounded-full border transition inline-flex items-center gap-1 font-medium ${
+              dis ? "opacity-35 cursor-not-allowed border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]"
+                  : on ? "bg-[var(--content)] text-[var(--foreground)] border-[var(--border)]"
+                       : "opacity-45 bg-transparent text-[var(--muted-foreground)] border-dashed border-[var(--border)] line-through"
+            }" style="${on && !dis ? `border-color:${it.color}99;` : ""}">
+            ${svgIco}<span>${it.label}</span><span class="text-[var(--muted-foreground)] tabular-nums">${it.count}</span>
+          </button>
+        `;
+      }).join("");
+      bar.querySelectorAll("[data-legend]").forEach(btn => btn.addEventListener("click", () => {
+        const k = btn.getAttribute("data-legend");
+        state.activeCats[k] = !state.activeCats[k];
+        renderAll(false);
+      }));
+    }
+
+    function buildDetailHTML(charId) {
+      if (!charId || !charMap[charId]) {
+        const { nodes, edges } = getVisibleData();
+        const quickIds = ["C-DOJIN", "C-RABIN", "C-JUNGWOO", "C-SAYA", "C-BAEKGYEOL", "C-BAEKYA", "C-HYUNWOO", "C-KWON"].filter(id => nodes.some(n => n.id === id));
+        return `
+          <div class="space-y-4">
+            <div class="p-3 rounded-xl bg-[var(--content)] border border-[var(--border)]">
+              <div class="text-xs font-semibold text-[var(--muted-foreground)] mb-1.5">현재 표시 현황</div>
+              <div class="grid grid-cols-2 gap-2 text-center">
+                <div class="p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]"><div class="text-lg font-bold tabular-nums">${nodes.length}</div><div class="text-xs text-[var(--muted-foreground)]">인물·노드</div></div>
+                <div class="p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]"><div class="text-lg font-bold tabular-nums">${edges.length}</div><div class="text-xs text-[var(--muted-foreground)]">활성 관계선</div></div>
+              </div>
+              <p class="mt-2.5 text-xs text-[var(--muted-foreground)] leading-relaxed">인물을 탭하면 연결된 곡선만 강조되고 나머지는 15% 투명도로 흐려집니다.</p>
+            </div>
+            <div>
+              <div class="text-xs font-semibold text-[var(--muted-foreground)] mb-2">주요 인물 바로 보기</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${quickIds.map(id => `<button type="button" data-jump="${id}" class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition inline-flex items-center gap-1.5"><span class="w-2 h-2 rounded-full" style="background:${FACTION_COLORS[charMap[id].faction] || '#0284c7'}"></span><span>${charMap[id].name}</span></button>`).join("")}
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      const c = charMap[charId], f = factionMap[c.faction], conns = getConnections(charId);
+      return `
+        <div class="space-y-3.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <h2 class="text-base font-bold">${c.name}</h2>
+                ${c.epithet ? `<span class="text-xs text-[var(--muted-foreground)]">「${c.epithet}」</span>` : ""}
+                ${c.age ? `<span class="text-xs text-[var(--muted-foreground)]">${c.age}세</span>` : ""}
+              </div>
+              <div class="mt-1 flex items-center gap-1.5 flex-wrap text-xs">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${FACTION_COLORS[c.faction] || '#0284c7'}"></span>
+                <span class="text-[var(--muted-foreground)]">${f ? f.name : c.faction}</span>
+                <span class="px-1.5 py-0.5 rounded-full border border-[var(--border)] bg-[var(--content)]">${c.status}</span>
+              </div>
+            </div>
+            <button type="button" data-clear-select="1" class="hidden md:inline-block shrink-0 text-xs px-2 py-1 rounded-lg border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">해제</button>
+          </div>
+          <div class="grid grid-cols-2 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]"><div class="text-[var(--muted-foreground)] mb-0.5">이능 / 특성</div><div class="font-semibold">${c.ability || "없음 / 미정"}</div></div>
+            <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)]"><div class="text-[var(--muted-foreground)] mb-0.5">등장 시점</div><div class="font-semibold">${c.appeared_ep || ""}</div></div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] text-xs"><div class="text-[var(--muted-foreground)] mb-0.5">역할</div><div class="font-medium leading-relaxed">${c.role || ""}</div></div>
+          <div>
+            <div class="flex items-center justify-between mb-2"><span class="text-xs font-semibold text-[var(--muted-foreground)]">연결된 관계 (${conns.length}건)</span><span class="text-xs text-[var(--muted-foreground)]">탭해서 이동</span></div>
+            <div class="space-y-2">
+              ${conns.length ? conns.map(e => {
+                const otherId = e.from === charId ? e.to : e.from, other = charMap[otherId];
+                const dir = e.bidir ? "↔" : (e.from === charId ? "→" : "←");
+                const st = EDGE_STYLES[getEdgeCategory(e)];
+                return `<button type="button" data-jump="${otherId}" class="w-full text-left p-2.5 rounded-xl bg-[var(--content)] border border-[var(--border)] hover:border-[var(--primary)] transition space-y-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold truncate">${dir} ${other ? other.name : otherId}</span>
+                    <div class="flex items-center gap-1 shrink-0">
+                      ${e.spoiler ? `<span class="text-xs px-1.5 py-0.5 rounded bg-[var(--card)]" style="color:${SPOILER_COLOR}; border:1px dashed ${SPOILER_COLOR};">비공개</span>` : ""}
+                      <span class="text-xs px-1.5 py-0.5 rounded font-semibold" style="color:${st.color}; background:var(--card); border:1px solid ${st.color}66;">${e.shortLabel}</span>
+                    </div>
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)] leading-snug">${e.label}</div>
+                </button>`;
+              }).join("") : `<p class="text-xs text-[var(--muted-foreground)] py-2">표시되는 연결 관계가 없습니다.</p>`}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderDetail(openSheet = false) {
+      const html = buildDetailHTML(state.selectedId);
+      desktopDetail.innerHTML = html;
+      if (state.selectedId && charMap[state.selectedId]) {
+        graphHint.classList.add("hidden");
+        sheetTitle.textContent = charMap[state.selectedId].name;
+        mobileSheetBody.innerHTML = html;
+        if (openSheet && window.innerWidth < 768) {
+          sheetBackdrop.classList.remove("hidden");
+          mobileSheet.classList.remove("sheet-hidden");
+          mobileSheet.classList.add("sheet-enter");
+        }
+      } else {
+        if (!state.hoveredEdgeId) graphHint.classList.remove("hidden");
+        closeMobileSheet();
+      }
+      [desktopDetail, mobileSheetBody].forEach(c => {
+        c.querySelectorAll("[data-jump]").forEach(btn => btn.addEventListener("click", () => selectNode(btn.getAttribute("data-jump"), true, true)));
+        c.querySelectorAll("[data-clear-select]").forEach(btn => btn.addEventListener("click", () => { state.selectedId = null; state.hoveredEdgeId = null; hideEdgeToast(); renderGraph(); renderDetail(false); }));
+      });
+    }
+
+    function closeMobileSheet() {
+      sheetBackdrop.classList.add("hidden");
+      mobileSheet.classList.add("sheet-hidden");
+      mobileSheet.classList.remove("sheet-enter");
+    }
+
+    function renderList() {
+      const { nodes, edges } = getVisibleData();
+      if (!nodes.length) { listGrid.innerHTML = `<div class="col-span-full text-center py-12 text-xs text-[var(--muted-foreground)]">조건에 맞는 인물이 없습니다.</div>`; return; }
+      listGrid.innerHTML = nodes.map(c => {
+        const conns = edges.filter(e => e.from === c.id || e.to === c.id);
+        return `
+          <article class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3.5 flex flex-col justify-between gap-2.5">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5 flex-wrap">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${FACTION_COLORS[c.faction] || '#0284c7'}"></span>
+                    <h3 class="text-sm font-bold">${c.name}</h3>
+                    ${c.epithet ? `<span class="text-xs text-[var(--muted-foreground)]">「${c.epithet}」</span>` : ""}
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${factionMap[c.faction]?.name?.split("(")[0] || ""} · ${c.appeared_ep || ""}</div>
+                </div>
+                <span class="shrink-0 text-xs px-2 py-0.5 rounded-full bg-[var(--content)] border border-[var(--border)]">${c.status}</span>
+              </div>
+              <p class="mt-2 text-xs leading-relaxed">${c.role || ""}</p>
+              ${c.ability ? `<div class="mt-1.5 inline-block text-xs px-2 py-0.5 rounded-md bg-[var(--secondary)] text-[var(--secondary-foreground)]">이능: ${c.ability}</div>` : ""}
+            </div>
+            <button type="button" data-focus-graph="${c.id}" class="w-full text-xs font-medium py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] transition">관계도에서 보기 (${conns.length}건)</button>
+          </article>
+        `;
+      }).join("");
+      listGrid.querySelectorAll("[data-focus-graph]").forEach(btn => btn.addEventListener("click", () => {
+        const id = btn.getAttribute("data-focus-graph");
+        switchView("graph");
+        selectNode(id, true, true);
+      }));
+    }
+
+    function selectNode(id, openSheet = true, center = false) {
+      state.selectedId = id; state.hoveredEdgeId = null; hideEdgeToast();
+      renderGraph(); renderDetail(openSheet);
+      if (center && simNodes[id]) {
+        const rect = document.getElementById("graph-wrap").getBoundingClientRect();
+        state.transform.scale = Math.min(Math.max(state.transform.scale, 0.72), 1.25);
+        state.transform.x = rect.width / 2 - simNodes[id].x * state.transform.scale;
+        state.transform.y = (rect.height - 60) / 2 - simNodes[id].y * state.transform.scale;
+        applyTransform();
+      }
+    }
+
+    function renderFactionChips() {
+      const strip = document.getElementById("faction-strip");
+      strip.innerHTML = FACTION_GROUPS.map(g => {
+        const active = state.factionGroup === g.id;
+        return `<button type="button" data-fg="${g.id}" class="text-xs px-2 py-1 rounded-full border transition font-medium ${
+          active ? "bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]"
+                 : "bg-[var(--content)] text-[var(--muted-foreground)] border-[var(--border)] hover:text-[var(--foreground)]"
+        }">${g.label}</button>`;
+      }).join("");
+      strip.querySelectorAll("[data-fg]").forEach(btn => btn.addEventListener("click", () => {
+        state.factionGroup = btn.getAttribute("data-fg");
+        renderAll(true);
+      }));
+      document.getElementById("search-badge").classList.toggle("hidden", !state.search.trim());
+    }
+
+    function renderAll(shouldFit = false) {
+      renderFactionChips(); renderLegendBar(); renderGraph(); renderDetail(false); renderList();
+      if (shouldFit && state.view === "graph") fitToScreen(getVisibleData().nodes);
+    }
+
+    function switchView(v) {
+      state.view = v;
+      document.getElementById("view-graph").classList.toggle("hidden", v !== "graph");
+      document.getElementById("view-list").classList.toggle("hidden", v !== "list");
+      document.getElementById("tab-graph").className = v === "graph" ? "px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition" : "px-2 py-1 rounded-md font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+      document.getElementById("tab-list").className = v === "list" ? "px-2 py-1 rounded-md font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] transition" : "px-2 py-1 rounded-md font-semibold text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+      if (v === "graph") requestAnimationFrame(() => fitToScreen(getVisibleData().nodes));
+      else { closeMobileSheet(); renderList(); }
+    }
+
+    // Pointer Pan / Pinch / Drag
+    const graphWrap = document.getElementById("graph-wrap");
+    let pointerMode = null, dragNodeId = null, startClient = { x: 0, y: 0 }, startTransform = { x: 0, y: 0 }, startNodePos = { x: 0, y: 0 }, moved = false;
+    const activePointers = new Map();
+    let pinchStartDist = 0, pinchStartScale = 1;
+
+    graphWrap.addEventListener("pointerdown", e => {
+      if (e.target.closest("button") || e.target.closest("#legend-bar")) return;
+      graphWrap.setPointerCapture(e.pointerId);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        const pts = [...activePointers.values()];
+        pinchStartDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        pinchStartScale = state.transform.scale;
+        pointerMode = "pinch";
+        return;
+      }
+      const nodeEl = e.target.closest(".node-group");
+      startClient = { x: e.clientX, y: e.clientY }; moved = false;
+      if (nodeEl) { pointerMode = "drag-node"; dragNodeId = nodeEl.getAttribute("data-id"); startNodePos = { x: simNodes[dragNodeId].x, y: simNodes[dragNodeId].y }; }
+      else { pointerMode = "pan"; dragNodeId = null; startTransform = { x: state.transform.x, y: state.transform.y }; }
+    });
+
+    graphWrap.addEventListener("pointermove", e => {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointerMode === "pinch" && activePointers.size === 2) {
+        const pts = [...activePointers.values()], dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) || 1;
+        const rect = graphWrap.getBoundingClientRect();
+        zoomAround((pts[0].x + pts[1].x) / 2 - rect.left, (pts[0].y + pts[1].y) / 2 - rect.top, pinchStartScale * (dist / pinchStartDist));
+        return;
+      }
+      const dx = e.clientX - startClient.x, dy = e.clientY - startClient.y;
+      if (Math.hypot(dx, dy) > 6) moved = true;
+      if (!moved) return;
+      if (pointerMode === "pan") { state.transform.x = startTransform.x + dx; state.transform.y = startTransform.y + dy; applyTransform(); }
+      else if (pointerMode === "drag-node" && dragNodeId) {
+        const nd = simNodes[dragNodeId]; nd.pinned = true;
+        nd.x = startNodePos.x + dx / state.transform.scale; nd.y = startNodePos.y + dy / state.transform.scale;
+        reheatSimulation(0.26);
+      }
+    });
+
+    function endPointer(e) {
+      if (!activePointers.has(e.pointerId)) return;
+      activePointers.delete(e.pointerId);
+      if (dragNodeId && simNodes[dragNodeId]) simNodes[dragNodeId].pinned = false;
+      if (!moved && pointerMode !== "pinch") {
+        if (pointerMode === "drag-node" && dragNodeId) selectNode(dragNodeId, true, false);
+        else if (pointerMode === "pan" && !e.target.closest(".edge-hit")) {
+          if (state.selectedId || state.hoveredEdgeId) { state.selectedId = null; state.hoveredEdgeId = null; hideEdgeToast(); renderGraph(); renderDetail(false); }
+        }
+      }
+      if (activePointers.size === 0) { pointerMode = null; dragNodeId = null; }
+    }
+    graphWrap.addEventListener("pointerup", endPointer);
+    graphWrap.addEventListener("pointercancel", endPointer);
+
+    function zoomAround(cx, cy, nextScale) {
+      const prev = state.transform.scale, clamped = Math.max(0.22, Math.min(2.4, nextScale));
+      state.transform.x = cx - ((cx - state.transform.x) / prev) * clamped;
+      state.transform.y = cy - ((cy - state.transform.y) / prev) * clamped;
+      state.transform.scale = clamped;
+      applyTransform();
+    }
+
+    graphWrap.addEventListener("wheel", e => {
+      e.preventDefault();
+      const rect = graphWrap.getBoundingClientRect();
+      zoomAround(e.clientX - rect.left, e.clientY - rect.top, state.transform.scale * (e.deltaY < 0 ? 1.12 : 0.89));
+    }, { passive: false });
+
+    document.getElementById("btn-snapshot").addEventListener("click", () => {
+      state.showAllSnapshot = !state.showAllSnapshot;
+      document.getElementById("snapshot-label").textContent = state.showAllSnapshot ? "전체" : "공개만";
+      document.getElementById("snapshot-dot").style.background = state.showAllSnapshot ? "#d97706" : "#059669";
+      renderAll(true);
+    });
+    document.getElementById("tab-graph").addEventListener("click", () => switchView("graph"));
+    document.getElementById("tab-list").addEventListener("click", () => switchView("list"));
+    document.getElementById("btn-search-toggle").addEventListener("click", () => {
+      const p = document.getElementById("search-panel"); p.classList.toggle("hidden");
+      if (!p.classList.contains("hidden")) document.getElementById("search-input").focus();
+    });
+    document.getElementById("search-input").addEventListener("input", e => { state.search = e.target.value; renderAll(false); });
+    document.getElementById("btn-reset-all").addEventListener("click", () => {
+      state.factionGroup = "ALL"; state.activeCats = { friendly: true, hostile: true, alliance: true, secret: true, spoiler: true };
+      state.search = ""; state.selectedId = null; state.hoveredEdgeId = null;
+      document.getElementById("search-input").value = ""; hideEdgeToast();
+      runInitialSimulation(); renderAll(true);
+    });
+    document.getElementById("btn-zoom-in").addEventListener("click", () => { const r = graphWrap.getBoundingClientRect(); zoomAround(r.width/2, r.height/2, state.transform.scale * 1.22); });
+    document.getElementById("btn-zoom-out").addEventListener("click", () => { const r = graphWrap.getBoundingClientRect(); zoomAround(r.width/2, r.height/2, state.transform.scale * 0.82); });
+    document.getElementById("btn-zoom-fit").addEventListener("click", () => fitToScreen(getVisibleData().nodes));
+    document.getElementById("btn-relayout").addEventListener("click", () => { runInitialSimulation(); renderGraph(); fitToScreen(getVisibleData().nodes); });
+    document.getElementById("btn-close-sheet").addEventListener("click", closeMobileSheet);
+    sheetBackdrop.addEventListener("click", closeMobileSheet);
+
+    window.addEventListener("resize", () => { if (state.view === "graph") fitToScreen(getVisibleData().nodes); });
+    function applyBundle(bundle) {
+      const raw = bundle.relations || { factions: [], characters: [], edges: [] };
+      REL_UI = (bundle.extras && bundle.extras.relations_ui) || {};
+      CHAR_EXTRAS = REL_UI.char_extras || {};
+      EDGE_SHORT_LABELS = REL_UI.edge_short_labels || {};
+      FACTION_GROUPS = REL_UI.faction_groups || [{ id: "ALL", label: "전체", factions: null }];
+      AURA_GROUPS = REL_UI.aura_groups || [];
+
+      const chars = (raw.characters || []).map(c => {
+        const ext = CHAR_EXTRAS[c.id] || {};
+        const ep = c.appeared_ep || "";
+        const introduced = !(ep.includes("예정") || ep.includes("미등장"));
+        return { ...c, epithet: c.epithet || ext.epithet || c.ability || "", icon: c.icon || ext.icon || "user", hubWeight: ext.hubWeight ?? 0.5, introduced };
+      });
+      (REL_UI.extra_group_nodes || []).forEach(gn => {
+        if ((raw.edges || []).some(e => e.from === gn.id || e.to === gn.id) && !chars.some(c => c.id === gn.id)) {
+          chars.push({ ...gn });
+        }
+      });
+      const edges = (raw.edges || []).map((e, i) => {
+        const key = `${e.from}->${e.to}`;
+        const ext = EDGE_SHORT_LABELS[key] || {};
+        return { ...e, id: e.id || `E${i + 1}`, shortLabel: e.shortLabel || ext.shortLabel || (e.type || "").split("/")[0], bidir: typeof e.bidir === "boolean" ? e.bidir : Boolean(ext.bidir) };
+      });
+
+      DATA = { factions: raw.factions || [], characters: chars, edges };
+      factionMap = Object.fromEntries(DATA.factions.map(f => [f.id, f]));
+      charMap = Object.fromEntries(DATA.characters.map(c => [c.id, c]));
+
+      const degMap = {};
+      DATA.characters.forEach(c => { degMap[c.id] = 0; });
+      DATA.edges.forEach(e => { degMap[e.from] = (degMap[e.from] || 0) + 1; degMap[e.to] = (degMap[e.to] || 0) + 1; });
+      nodeRadiusMap = {};
+      DATA.characters.forEach(c => {
+        nodeRadiusMap[c.id] = Math.round(Math.max(19, Math.min(31, 18.5 + (degMap[c.id] || 0) * 1.85 + (c.hubWeight || 0) * 1.5)));
+      });
+
+      runInitialSimulation();
+      renderAll(true);
+      requestAnimationFrame(() => fitToScreen(getVisibleData().nodes));
+    }
+
+    window.addEventListener("message", e => {
+      if (!e.data) return;
+      if (e.data.type === "novel-theme") {
+        document.documentElement.classList.toggle("dark", e.data.theme === "dark");
+        renderGraph();
+      } else if (e.data.type === "novel-data" && e.data.bundle) {
+        applyBundle(e.data.bundle);
+      }
+    });
+
+    function init() {
+      let bundle = null;
+      try { bundle = window.parent && window.parent.__NOVEL_BUNDLE__; } catch (_) {}
+      if (!bundle) {
+        location.replace("./index.html#relations");
+        return;
+      }
+      applyBundle(bundle);
+    }
+
+    init();
+  </script>
+</body>
+</html>

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>Novel Ops Hub</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./theme.css" />
+  <style>
+    html, body { height: 100%; margin: 0; padding: 0; overflow: hidden; }
+    .tab-frame {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: none;
+      background: var(--background);
+    }
+    .tab-frame.active { display: block; }
+  </style>
+  <script>
+    (function () {
+      const saved = localStorage.getItem("novel_ops_theme");
+      if (saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
+        document.documentElement.classList.add("dark");
+      }
+    })();
+  </script>
+</head>
+<body class="flex flex-col h-full w-full overflow-hidden bg-[var(--background)] text-[var(--foreground)]">
+
+  <!-- Lock Screen (shown until AES-256-GCM bundle decrypts) -->
+  <section id="lock-screen" class="flex-1 flex items-center justify-center p-4">
+    <div class="w-full max-w-sm bg-[var(--card)] border border-[var(--border)] rounded-2xl p-6 shadow-sm space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-[var(--secondary)] text-[var(--secondary-foreground)] flex items-center justify-center text-base font-bold">
+            🔒
+          </div>
+          <div>
+            <h1 class="text-base font-extrabold tracking-tight">Novel Ops Hub</h1>
+            <p class="text-xs text-[var(--muted-foreground)]">AES-256 암호화 보호 중</p>
+          </div>
+        </div>
+        <button id="btn-theme-lock" type="button" title="테마 전환"
+          class="text-xs px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)]">
+          <span class="theme-icon-el">🌙</span>
+        </button>
+      </div>
+
+      <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+        비밀번호를 입력하면 브라우저 안에서 안전하게 복호화되어 지도·인물 관계도·복선 관리 화면이 열립니다.
+      </p>
+
+      <form id="unlock-form" class="space-y-3" autocomplete="off">
+        <div class="relative">
+          <input id="pass-input" type="password" inputmode="text" autocomplete="current-password"
+            placeholder="비밀번호 입력"
+            class="w-full text-sm px-3.5 py-2.5 pr-12 rounded-xl border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)]" />
+          <button id="btn-toggle-vis" type="button"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-[var(--muted-foreground)] hover:text-[var(--foreground)] px-1.5 py-1">
+            보기
+          </button>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-[var(--muted-foreground)] select-none cursor-pointer">
+          <input id="chk-remember" type="checkbox" checked class="rounded border-[var(--border)] accent-[var(--primary)]" />
+          <span>이 기기에 비밀번호 기억하기 (다음부터 자동 열림)</span>
+        </label>
+
+        <div id="unlock-error" class="hidden text-xs font-medium text-red-600 dark:text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2"></div>
+
+        <button id="btn-unlock" type="submit"
+          class="w-full py-2.5 rounded-xl text-sm font-bold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-95 active:scale-[0.99] transition disabled:opacity-50">
+          열기
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Authenticated 3-Tab Shell -->
+  <div id="app-shell" class="hidden flex-col h-full w-full overflow-hidden">
+    <header class="shrink-0 bg-[var(--card)] border-b border-[var(--border)] px-3 py-2 sm:px-4 z-30">
+      <div class="flex items-center justify-between gap-2 min-w-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <h1 id="hub-title" class="text-sm sm:text-base font-extrabold tracking-tight truncate">Workspace</h1>
+          <span id="meta-ep" class="shrink-0 text-xs font-semibold px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)]"></span>
+          <span id="meta-updated" class="hidden md:inline text-xs text-[var(--muted-foreground)] truncate"></span>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="btn-refresh" type="button" title="최신 암호화 데이터 다시 불러오기"
+            class="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:border-[var(--primary)] active:scale-95 transition">
+            ↻ 새로고침
+          </button>
+          <button id="btn-theme" type="button" title="라이트/다크 모드 전환"
+            class="text-xs font-medium px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:border-[var(--primary)] active:scale-95 transition">
+            <span class="theme-icon-el">🌙</span>
+          </button>
+          <button id="btn-lock" type="button" title="잠금 및 이 기기 비밀번호 삭제"
+            class="text-xs font-medium px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] hover:border-red-500 active:scale-95 transition">
+            🔒
+          </button>
+        </div>
+      </div>
+
+      <nav class="mt-2 grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--content)] p-1 border border-[var(--border)] text-xs sm:text-sm font-bold">
+        <button type="button" data-tab="map"
+          class="tab-btn py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition">
+          지도
+        </button>
+        <button type="button" data-tab="relations"
+          class="tab-btn py-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">
+          인물·관계도
+        </button>
+        <button type="button" data-tab="foreshadow"
+          class="tab-btn py-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">
+          복선·설정
+        </button>
+      </nav>
+    </header>
+
+    <main class="flex-1 min-h-0 relative w-full overflow-hidden">
+      <iframe id="frame-map" class="tab-frame active" title="지도"></iframe>
+      <iframe id="frame-relations" class="tab-frame" title="인물·관계도"></iframe>
+      <iframe id="frame-foreshadow" class="tab-frame" title="복선·설정"></iframe>
+    </main>
+  </div>
+
+  <script>
+    const PASS_STORAGE_KEY = "novel_ops_pass_v1";
+    const ROUTES = {
+      map: "./map.html",
+      relations: "./relations.html",
+      foreshadow: "./foreshadow.html"
+    };
+
+    const loaded = { map: false, relations: false, foreshadow: false };
+    let activeTab = "map";
+    let activePassphrase = null;
+    let cacheVer = Date.now();
+    window.__NOVEL_BUNDLE__ = null;
+
+    function b64ToBytes(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out;
+    }
+
+    async function fetchAndDecrypt(passphrase) {
+      const res = await fetch(`./data/bundle.enc.json?v=${cacheVer}`, { cache: "no-store" });
+      if (!res.ok) throw new Error(`암호화 데이터 로드 실패 (HTTP ${res.status})`);
+      const enc = await res.json();
+
+      const encBytes = new TextEncoder().encode(passphrase);
+      const baseKey = await crypto.subtle.importKey("raw", encBytes, "PBKDF2", false, ["deriveKey"]);
+      const aesKey = await crypto.subtle.deriveKey(
+        { name: "PBKDF2", salt: b64ToBytes(enc.salt), iterations: enc.iter || 200000, hash: "SHA-256" },
+        baseKey,
+        { name: "AES-GCM", length: 256 },
+        false,
+        ["decrypt"]
+      );
+
+      let plainBuf;
+      try {
+        plainBuf = await crypto.subtle.decrypt(
+          { name: "AES-GCM", iv: b64ToBytes(enc.iv) },
+          aesKey,
+          b64ToBytes(enc.ct)
+        );
+      } catch (_) {
+        throw new Error("WRONG_PASS");
+      }
+      const text = new TextDecoder().decode(plainBuf);
+      return JSON.parse(text);
+    }
+
+    function currentTheme() {
+      return document.documentElement.classList.contains("dark") ? "dark" : "light";
+    }
+
+    function updateThemeIcons() {
+      const icon = currentTheme() === "dark" ? "☀️" : "🌙";
+      document.querySelectorAll(".theme-icon-el").forEach(el => { el.textContent = icon; });
+    }
+
+    function toggleTheme() {
+      const next = currentTheme() === "dark" ? "light" : "dark";
+      document.documentElement.classList.toggle("dark", next === "dark");
+      localStorage.setItem("novel_ops_theme", next);
+      updateThemeIcons();
+      broadcastToFrames({ type: "novel-theme", theme: next });
+    }
+
+    function broadcastToFrames(msg) {
+      ["map", "relations", "foreshadow"].forEach(k => {
+        const f = document.getElementById(`frame-${k}`);
+        try {
+          if (loaded[k] && f.contentWindow) f.contentWindow.postMessage(msg, "*");
+        } catch (_) {}
+      });
+    }
+
+    function applyBundleMeta(bundle) {
+      const extras = bundle.extras || {};
+      const sm = extras.sync_meta || {};
+      const title = extras.title || bundle.timeline?.meta?.title || "Novel Ops Hub";
+      document.title = `《${title}》 집필 설정 허브`;
+      document.getElementById("hub-title").textContent = title;
+      const epRaw = sm.last_written_episode || bundle.timeline?.meta?.last_written_episode || "";
+      document.getElementById("meta-ep").textContent = epRaw ? epRaw.split("(")[0].trim() : "";
+      document.getElementById("meta-updated").textContent = sm.updated_at_kst ? `갱신: ${sm.updated_at_kst}` : "";
+    }
+
+    function loadTab(name, force = false) {
+      const frame = document.getElementById(`frame-${name}`);
+      if (!loaded[name] || force) {
+        frame.src = `${ROUTES[name]}?v=${cacheVer}&theme=${currentTheme()}`;
+        loaded[name] = true;
+      }
+    }
+
+    function switchTab(name) {
+      if (!ROUTES[name]) name = "map";
+      activeTab = name;
+      loadTab(name, false);
+
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        const isMe = btn.getAttribute("data-tab") === name;
+        btn.className = isMe
+          ? "tab-btn py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] transition"
+          : "tab-btn py-1.5 rounded-lg text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition";
+      });
+
+      ["map", "relations", "foreshadow"].forEach(k => {
+        document.getElementById(`frame-${k}`).classList.toggle("active", k === name);
+      });
+      history.replaceState(null, "", `#${name}`);
+    }
+
+    function showError(msg) {
+      const box = document.getElementById("unlock-error");
+      if (!msg) { box.classList.add("hidden"); box.textContent = ""; return; }
+      box.textContent = msg;
+      box.classList.remove("hidden");
+    }
+
+    async function unlockWith(passphrase, remember) {
+      const btn = document.getElementById("btn-unlock");
+      btn.disabled = true;
+      btn.textContent = "복호화 중...";
+      showError("");
+      try {
+        cacheVer = Date.now();
+        const bundle = await fetchAndDecrypt(passphrase);
+        window.__NOVEL_BUNDLE__ = bundle;
+        activePassphrase = passphrase;
+        if (remember) localStorage.setItem(PASS_STORAGE_KEY, passphrase);
+        else localStorage.removeItem(PASS_STORAGE_KEY);
+
+        applyBundleMeta(bundle);
+        document.getElementById("lock-screen").classList.add("hidden");
+        const shell = document.getElementById("app-shell");
+        shell.classList.remove("hidden");
+        shell.classList.add("flex");
+
+        const initialHash = (location.hash || "").replace("#", "");
+        switchTab(ROUTES[initialHash] ? initialHash : "map");
+      } catch (err) {
+        localStorage.removeItem(PASS_STORAGE_KEY);
+        if (err.message === "WRONG_PASS") {
+          showError("비밀번호가 일치하지 않습니다. 다시 확인해 주세요.");
+        } else {
+          showError(err.message || "복호화 중 오류가 발생했습니다.");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "열기";
+      }
+    }
+
+    function lockNow() {
+      window.__NOVEL_BUNDLE__ = null;
+      activePassphrase = null;
+      localStorage.removeItem(PASS_STORAGE_KEY);
+      document.title = "Novel Ops Hub";
+      ["map", "relations", "foreshadow"].forEach(k => {
+        const f = document.getElementById(`frame-${k}`);
+        f.src = "about:blank";
+        loaded[k] = false;
+      });
+      const shell = document.getElementById("app-shell");
+      shell.classList.add("hidden");
+      shell.classList.remove("flex");
+      document.getElementById("lock-screen").classList.remove("hidden");
+      document.getElementById("pass-input").value = "";
+      showError("");
+    }
+
+    document.getElementById("unlock-form").addEventListener("submit", e => {
+      e.preventDefault();
+      const val = document.getElementById("pass-input").value.trim();
+      if (!val) { showError("비밀번호를 입력해 주세요."); return; }
+      const remember = document.getElementById("chk-remember").checked;
+      unlockWith(val, remember);
+    });
+
+    document.getElementById("btn-toggle-vis").addEventListener("click", () => {
+      const inp = document.getElementById("pass-input");
+      const isPwd = inp.type === "password";
+      inp.type = isPwd ? "text" : "password";
+      document.getElementById("btn-toggle-vis").textContent = isPwd ? "숨김" : "보기";
+    });
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab")));
+    });
+
+    document.getElementById("btn-theme").addEventListener("click", toggleTheme);
+    document.getElementById("btn-theme-lock").addEventListener("click", toggleTheme);
+    document.getElementById("btn-lock").addEventListener("click", lockNow);
+
+    document.getElementById("btn-refresh").addEventListener("click", async () => {
+      if (!activePassphrase) return;
+      const btn = document.getElementById("btn-refresh");
+      btn.textContent = "↻ 갱신 중...";
+      btn.disabled = true;
+      try {
+        cacheVer = Date.now();
+        const bundle = await fetchAndDecrypt(activePassphrase);
+        window.__NOVEL_BUNDLE__ = bundle;
+        applyBundleMeta(bundle);
+        broadcastToFrames({ type: "novel-data", bundle });
+      } catch (err) {
+        alert("최신 데이터를 불러오지 못했습니다: " + (err.message || err));
+      } finally {
+        btn.textContent = "↻ 새로고침";
+        btn.disabled = false;
+      }
+    });
+
+    updateThemeIcons();
+    const savedPass = localStorage.getItem(PASS_STORAGE_KEY);
+    if (savedPass) {
+      document.getElementById("pass-input").value = savedPass;
+      unlockWith(savedPass, true);
+    }
+  </script>
+</body>
+</html>
